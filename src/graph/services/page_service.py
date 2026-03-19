@@ -11,6 +11,79 @@ class PageService(ApiService):
     def _generate_uid(self) -> str:
         return uid()
 
+    def _normalize_page_schema_properties(self, properties: Any) -> Dict[str, Any]:
+        if not isinstance(properties, dict):
+            return {}
+
+        keys_to_strip = {
+            "x-toolbar",
+            "x-settings",
+            "x-initializer",
+            "x-async",
+        }
+
+        def normalize(value: Any) -> Any:
+            if isinstance(value, list):
+                return [normalize(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+
+            normalized: Dict[str, Any] = {}
+            for key, item in value.items():
+                if key in keys_to_strip:
+                    continue
+                if key == "x-uid":
+                    normalized[key] = self._generate_uid()
+                    continue
+                normalized[key] = normalize(item)
+
+            if "x-component" in normalized and "x-uid" not in normalized:
+                normalized["x-uid"] = self._generate_uid()
+
+            return normalized
+
+        normalized_root = normalize(properties)
+        return normalized_root if isinstance(normalized_root, dict) else {}
+
+    def _normalize_ui_schema_patch(self, schema_uid: str, schema: Any) -> Dict[str, Any]:
+        if not isinstance(schema, dict):
+            return {"x-uid": schema_uid}
+
+        def normalize(value: Any, *, fallback_uid: Optional[str] = None) -> Any:
+            if isinstance(value, list):
+                return [normalize(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+
+            normalized: Dict[str, Any] = {}
+            for key, item in value.items():
+                normalized[key] = normalize(item)
+
+            component = normalized.get("x-component")
+            if fallback_uid and "x-uid" not in normalized:
+                normalized["x-uid"] = fallback_uid
+            elif component and "x-uid" not in normalized:
+                normalized["x-uid"] = self._generate_uid()
+
+            return normalized
+
+        return normalize(schema, fallback_uid=schema_uid)
+
+    def _deep_merge_schema(self, current: Any, patch: Any) -> Any:
+        if isinstance(current, dict) and isinstance(patch, dict):
+            merged: Dict[str, Any] = dict(current)
+            for key, value in patch.items():
+                if key in merged:
+                    merged[key] = self._deep_merge_schema(merged[key], value)
+                else:
+                    merged[key] = value
+            return merged
+
+        if isinstance(patch, list):
+            return patch
+
+        return patch
+
     async def list_routes(self) -> List[Dict[str, Any]]:
         try:
             params = {"pageSize": 1000}
@@ -98,9 +171,19 @@ class PageService(ApiService):
                 route_data["enableTabs"] = False
                 route_data["enableHeader"] = True
                 route_data["displayTitle"] = True
+                route_data["children"] = [
+                    {
+                        "type": "tabs",
+                        "schemaUid": tab_schema_uid,
+                        "tabSchemaName": tab_schema_name,
+                        "hidden": True,
+                    }
+                ]
                 
                 page_schema = values.get("pageSchema", {})
-                tab_properties = page_schema.get("properties", {})
+                if not isinstance(page_schema, dict):
+                    page_schema = {}
+                page_properties = self._normalize_page_schema_properties(page_schema.get("properties", {}))
                 
                 ui_schema = {
                     "type": "void",
@@ -113,20 +196,14 @@ class PageService(ApiService):
                             "x-initializer": "page:addBlock",
                             "x-uid": tab_schema_uid,
                             "x-async": True,
-                            "properties": tab_properties
+                            "properties": page_properties
                         }
                     }
                 }
                 
+                response = await self.post("/desktopRoutes:create", json=route_data)
                 await self.post("/uiSchemas:insert", json=ui_schema)
-                
-                route_data["children"] = [{
-                    "type": "tabs",
-                    "title": "Unnamed",
-                    "schemaUid": tab_schema_uid,
-                    "tabSchemaName": tab_schema_name,
-                    "hideInMenu": False,
-                }]
+                return response
             
             elif route_type == "link":
                 if "href" not in options:
@@ -155,7 +232,7 @@ class PageService(ApiService):
 
     async def delete_route(self, route_id: str) -> None:
         try:
-            await self.delete(
+            await self.post(
                 "/desktopRoutes:destroy",
                 params={"filterByTk": route_id}
             )
@@ -165,8 +242,7 @@ class PageService(ApiService):
 
     async def get_ui_schema(self, schema_uid: str) -> Dict[str, Any]:
         try:
-            params = {"filterByTk": schema_uid}
-            response = await self.get("/uiSchemas:getJsonSchema", params=params)
+            response = await self.get(f"/uiSchemas:getJsonSchema/{schema_uid}")
             return response
         except Exception as e:
             print(f"Failed to get ui schema {schema_uid}: {e}")
@@ -174,11 +250,23 @@ class PageService(ApiService):
 
     async def update_ui_schema(self, schema_uid: str, schema: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            schema_data = {
-                "x-uid": schema_uid,
-                **schema
-            }
-            response = await self.post("/uiSchemas:update", json=schema_data)
+            normalized_patch = self._normalize_ui_schema_patch(schema_uid, schema)
+
+            current_schema: Dict[str, Any] = {}
+            try:
+                existing = await self.get_ui_schema(schema_uid)
+                if isinstance(existing, dict):
+                    current_schema = existing
+            except httpx.HTTPStatusError as exc:
+                if exc.response is None or exc.response.status_code != 403:
+                    raise
+
+            schema_data = self._deep_merge_schema(current_schema, normalized_patch)
+            if not isinstance(schema_data, dict):
+                schema_data = {"x-uid": schema_uid}
+            schema_data["x-uid"] = schema_uid
+
+            response = await self.post("/uiSchemas:patch", json=schema_data)
             return response
         except Exception as e:
             print(f"Failed to update ui schema {schema_uid}: {e}")

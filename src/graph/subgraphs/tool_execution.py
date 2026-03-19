@@ -6,6 +6,7 @@ from langgraph.prebuilt import ToolNode
 import operator
 import json
 from ..utils.tool_dependency_resolver import resolve_tool_dependencies
+from ..tools.manager_scope import build_manager_scope_tool_messages
 
 class ToolExecutionState(TypedDict):
     tool_calls: List[ToolCall]
@@ -77,6 +78,11 @@ def create_tool_execution_subgraph(tools: List[StructuredTool]):
 async def invoke_tool_execution(tool_calls: List[ToolCall], tools: List[StructuredTool]) -> List[BaseMessage]:
     if not tool_calls:
         return []
+
+    normalized_tool_calls = [dict(tool_call) for tool_call in tool_calls if isinstance(tool_call, dict)]
+    scope_errors = build_manager_scope_tool_messages(normalized_tool_calls)
+    if scope_errors:
+        return scope_errors
     
     subgraph = create_tool_execution_subgraph(tools)
     initial_state = {

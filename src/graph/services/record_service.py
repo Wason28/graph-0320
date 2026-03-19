@@ -17,7 +17,7 @@ class RecordService(ApiService):
         )
 
     async def delete_record(self, record_id: Union[str, int]) -> Any:
-        result = await self.delete(
+        result = await self.post(
             f"/{self.collection_name}:destroy", 
             params={"filterByTk": record_id}
         )
@@ -27,10 +27,8 @@ class RecordService(ApiService):
         return await self.get(f"/{self.collection_name}:list", params=query)
 
     async def get_record(self, record_id: Union[str, int]) -> Any:
-        params = {"filterByTk": record_id, "pageSize": 1}
-        data = await self.get(f"/{self.collection_name}:list", params=params)
-        records = data.get('data') if isinstance(data, dict) and 'data' in data else data
-        
-        if records and isinstance(records, list) and len(records) > 0:
-             return records[0]
-        return None
+        params = {"filterByTk": record_id}
+        data = await self.get(f"/{self.collection_name}:get", params=params)
+        if isinstance(data, dict) and "data" in data:
+            return data["data"]
+        return data

@@ -1,5 +1,11 @@
 # Data Operations Nodes
 
+## Payload Shape Rule
+
+- In actual `createNode` / `updateNode` calls, keep common node fields at `values.*` (`key`, `type`, `title`, `upstreamId`, `branchIndex`).
+- Put data-operation-specific settings under `values.config.*`.
+- In the tables below, `collection` means `values.config.collection`, and `params.*` means `values.config.params.*`.
+
 ## 1. Create Node
 
 ### 节点用途
@@ -14,7 +20,7 @@
 |------|------|------|--------|------|
 | `type` | string | ✅ 必填 | - | 固定值 `'create'` |
 | `collection` | string | ✅ 必填 | - | 目标数据表标识，格式：`dataSourceName:collectionName` 或 `collectionName` |
-| `usingAssignFormSchema` | boolean | 可选 | `true` | 是否使用表单Schema配置模式 |
+| `usingAssignFormSchema` | boolean | 可选 | `false` | 是否使用表单Schema配置模式 |
 | `assignFormSchema` | object | 条件必填 | `{}` | 表单配置对象，当 `usingAssignFormSchema=true` 时使用 |
 | `params.values` | object | 条件必填 | `{}` | 字段值键值对，当 `usingAssignFormSchema=false` 时使用 |
 | `params.appends` | string[] | 可选 | `[]` | 预加载关联字段路径数组 |
@@ -165,7 +171,7 @@
 |------|------|------|--------|------|
 | `type` | string | ✅ 必填 | - | 固定值 `'update'` |
 | `collection` | string | ✅ 必填 | - | 目标数据表标识，格式：`dataSourceName:collectionName` 或 `collectionName` |
-| `usingAssignFormSchema` | boolean | 可选 | `true` | 是否使用表单Schema配置模式 |
+| `usingAssignFormSchema` | boolean | 可选 | `false` | 是否使用表单Schema配置模式 |
 | `assignFormSchema` | object | 条件必填 | `{}` | 表单配置对象，当 `usingAssignFormSchema=true` 时使用 |
 | `params.filter` | object | ✅ 必填 | - | 过滤条件，用于筛选要更新的记录 |
 | `params.values` | object | 条件必填 | `{}` | 要更新的字段值键值对，当 `usingAssignFormSchema=false` 时使用 |

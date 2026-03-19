@@ -1,5 +1,10 @@
 # Communication Nodes
 
+## Payload Shape Rule
+
+- In actual `createNode` / `updateNode` calls, keep common node fields at `values.*` and put communication-node-specific settings under `values.config.*`.
+- In the tables below, `method`, `url`, `headers`, `params`, `data`, and similar fields mean `values.config.<field>`.
+
 ## 1. HTTP Request Node (request)
 
 ### 节点用途

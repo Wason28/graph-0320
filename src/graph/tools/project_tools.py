@@ -7,16 +7,19 @@ from ..utils.tool_utils import get_token_from_config, get_project_id_from_config
 import json
 import logging
 import os
+from pathlib import Path
 
 logger = logging.getLogger("tools")
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ENV_FILE_PATH = os.path.join(PROJECT_ROOT, ".env")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ENV_FILE_PATH = PROJECT_ROOT / ".env.local"
 
 def update_env_project_id(project_id: str) -> bool:
     try:
+        os.environ["CURRENT_PROJECT_ID"] = project_id
+
         if not os.path.exists(ENV_FILE_PATH):
-            logger.warning(f".env file not found at {ENV_FILE_PATH}")
+            logger.warning(f".env.local file not found at {ENV_FILE_PATH}")
             return False
         
         with open(ENV_FILE_PATH, "r", encoding="utf-8") as f:
@@ -40,11 +43,10 @@ def update_env_project_id(project_id: str) -> bool:
         with open(ENV_FILE_PATH, "w", encoding="utf-8") as f:
             f.writelines(new_lines)
         
-        os.environ["CURRENT_PROJECT_ID"] = project_id
-        logger.info(f"Updated CURRENT_PROJECT_ID to {project_id} in .env file")
+        logger.info(f"Updated CURRENT_PROJECT_ID to {project_id} in .env.local file")
         return True
     except Exception as e:
-        logger.error(f"Failed to update .env file: {e}")
+        logger.error(f"Failed to update .env.local file: {e}")
         return False
 
 @tool
@@ -72,9 +74,9 @@ async def get_current_project(config: RunnableConfig) -> str:
         if not token:
             return create_error_response("Token not found", "getCurrentProject")
         
-        project_id = get_project_id_from_config(config)
-        if not project_id:
-            project_id = os.getenv("CURRENT_PROJECT_ID")
+        env_project_id = os.getenv("CURRENT_PROJECT_ID")
+        metadata_project_id = get_project_id_from_config(config)
+        project_id = env_project_id or metadata_project_id
         
         if not project_id:
             result = {
@@ -89,14 +91,18 @@ async def get_current_project(config: RunnableConfig) -> str:
         result = await service.get_by_project_id(project_id)
         
         if result:
-            update_env_project_id(project_id)
+            persisted = update_env_project_id(project_id)
             response = {
                 "success": True,
                 "project_id": project_id,
                 "project_name": result.get("project_name", ""),
                 "project_description": result.get("project_description", ""),
-                "message": f"Current project set to '{project_id}' and persisted to .env",
-                "persisted": True
+                "message": (
+                    f"Current project is '{project_id}' and was persisted to .env.local"
+                    if persisted
+                    else f"Current project is '{project_id}', but it could not be persisted to .env.local"
+                ),
+                "persisted": persisted
             }
         else:
             response = {
@@ -115,7 +121,7 @@ class SetCurrentProjectSchema(BaseModel):
 
 @tool(args_schema=SetCurrentProjectSchema)
 async def set_current_project(project_id: str, config: RunnableConfig) -> str:
-    """Set the current project by project_id. This will persist the project_id to .env file."""
+    """Set the current project by project_id. This will persist the project_id to `.env.local`."""
     log_tool_call("setCurrentProject", {"project_id": project_id})
     try:
         token = get_token_from_config(config)
@@ -128,14 +134,18 @@ async def set_current_project(project_id: str, config: RunnableConfig) -> str:
         if not result:
             return create_error_response(f"Project with project_id '{project_id}' not found", "setCurrentProject")
         
-        update_env_project_id(project_id)
+        persisted = update_env_project_id(project_id)
         
         response = {
             "success": True,
             "project_id": project_id,
             "project_name": result.get("project_name", ""),
-            "message": f"Current project set to '{project_id}' and persisted to .env",
-            "persisted": True
+            "message": (
+                f"Current project set to '{project_id}' and persisted to .env.local"
+                if persisted
+                else f"Current project set to '{project_id}', but it could not be persisted to .env.local"
+            ),
+            "persisted": persisted
         }
         log_tool_result("setCurrentProject", response)
         return json.dumps(response)

@@ -4,10 +4,12 @@ from types import MappingProxyType
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages.tool import ToolMessage
 
 from .registry import (
     GRAPH_SERVICE_REGISTRY,
     TOOL_REGISTRY,
+    build_runtime_config,
     invoke_graph_service,
     invoke_graph_tool,
     list_graph_services,
@@ -64,15 +66,29 @@ def _build_tool_wrapper(tool_name: str, tool: Any):
 
     if not fields:
         fn_src = f"""
-async def {tool_name}(arguments=None):
-    return await invoke_graph_tool({tool_name!r}, arguments or {{}})
+async def {tool_name}(arguments=None, token=None, project_id=None, thread_id='graph-mcp', metadata=None):
+    return await invoke_graph_tool(
+        {tool_name!r},
+        arguments or {{}},
+        token=token,
+        project_id=project_id,
+        thread_id=thread_id,
+        metadata=metadata,
+    )
 """
     else:
         params_src = ", ".join(params)
         args_src = ", ".join(args_dict_items)
         fn_src = f"""
-async def {tool_name}({params_src}):
-    return await invoke_graph_tool({tool_name!r}, {{{args_src}}})
+async def {tool_name}({params_src}, token=None, project_id=None, thread_id='graph-mcp', metadata=None):
+    return await invoke_graph_tool(
+        {tool_name!r},
+        {{{args_src}}},
+        token=token,
+        project_id=project_id,
+        thread_id=thread_id,
+        metadata=metadata,
+    )
 """
 
     namespace: dict[str, Any] = {"invoke_graph_tool": invoke_graph_tool}
@@ -103,6 +119,9 @@ def create_server() -> Any:
         message: str,
         context: dict[str, Any] | None = None,
         thread_id: str = "graph-chat",
+        token: str | None = None,
+        project_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Run the embedded graph coordinator loop for a single user message.
 
@@ -118,20 +137,45 @@ def create_server() -> Any:
             "messages": [HumanMessage(content=message)],
             "context": context or {},
         }
-        run_config = {"configurable": {"thread_id": thread_id}}
+        resolved_project_id = project_id
+        if resolved_project_id is None and isinstance(state["context"], dict):
+            resolved_project_id = state["context"].get("project_id")
+
+        run_config = build_runtime_config(
+            token=token,
+            project_id=resolved_project_id,
+            thread_id=thread_id,
+            metadata=metadata,
+        )
         result = await graph_runtime.ainvoke(state, config=run_config, context={"thread_id": thread_id})
 
         messages = result.get("messages", []) if isinstance(result, dict) else []
         last_ai: AIMessage | None = None
+        tool_calls: list[dict[str, Any]] = []
+        tool_messages: list[dict[str, Any]] = []
         if isinstance(messages, list):
             for msg in reversed(messages):
                 if isinstance(msg, AIMessage):
                     last_ai = msg
                     break
+            for msg in messages:
+                if isinstance(msg, AIMessage) and msg.tool_calls:
+                    for call in msg.tool_calls:
+                        if isinstance(call, dict):
+                            tool_calls.append(call)
+                if isinstance(msg, ToolMessage):
+                    tool_messages.append(
+                        {
+                            "tool_call_id": msg.tool_call_id,
+                            "content": msg.content,
+                        }
+                    )
 
         return {
             "thread_id": thread_id,
             "answer": (last_ai.content if last_ai else ""),
+            "tool_calls": tool_calls,
+            "tool_messages": tool_messages,
         }
 
     for tool_name, tool in TOOL_REGISTRY.items():
@@ -176,4 +220,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

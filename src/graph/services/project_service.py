@@ -41,7 +41,7 @@ class ProjectService(RecordService):
         )
 
     async def delete_by_project_id(self, project_id: Union[str, int]) -> Any:
-        result = await self.delete(
+        result = await self.post(
             f"/{self.collection_name}:destroy", 
             params={"filterByTk": project_id, "filterByField": self.PRIMARY_KEY}
         )
@@ -67,7 +67,7 @@ class ProjectService(RecordService):
 
     async def delete_collection(self, collection_name: str) -> bool:
         try:
-            await self.delete(f"/collections:destroy", params={"filterByTk": collection_name})
+            await self.post(f"/collections:destroy", params={"filterByTk": collection_name})
             logger.info(f"Deleted collection: {collection_name}")
             return True
         except Exception as e:
@@ -94,7 +94,7 @@ class ProjectService(RecordService):
 
     async def delete_flow(self, flow_id: int) -> bool:
         try:
-            await self.delete("/workflows:destroy", params={"filterByTk": flow_id})
+            await self.post("/workflows:destroy", params={"filterByTk": flow_id})
             logger.info(f"Deleted flow: {flow_id}")
             return True
         except Exception as e:
@@ -141,7 +141,7 @@ class ProjectService(RecordService):
 
     async def delete_route(self, route_id: int) -> bool:
         try:
-            await self.delete("/desktopRoutes:destroy", params={"filterByTk": route_id})
+            await self.post("/desktopRoutes:destroy", params={"filterByTk": route_id})
             logger.info(f"Deleted route: {route_id}")
             return True
         except Exception as e:

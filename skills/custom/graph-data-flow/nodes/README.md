@@ -8,5 +8,4 @@ Files:
 - `control-flow.md`: condition/loop/parallel/delay/end nodes
 - `communication.md`: request/notification/mailer style nodes
 - `triggers.md`: trigger types and trigger configs
-- `advanced.md`: script/manual/calculation/variable/output/json-* nodes
-
+- `advanced.md`: script/manual/calculation/variable/subflow-only-output/json-* nodes

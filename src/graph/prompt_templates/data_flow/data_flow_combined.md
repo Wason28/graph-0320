@@ -102,10 +102,10 @@ NocoBase 工作流系统包含两个不同的类型系统：
 | 14 | `calculation` | 基于计算引擎计算表达式并获取结果值 |
 | 15 | `condition` | 根据布尔计算结果决定流程是"继续"还是"退出"，或分支出"是"和"否"两个分支 |
 | 16 | `end` | 立即结束流程，并设置结束状态 |
-| 17 | `output` | 设置工作流执行结果输出 |
+| 17 | `output` | 为被调用工作流 / 子流程返回结果给调用方 |
 | 18 | `multi-conditions` | 多分支条件判断（switch 模式） |
 | 19 | `manual` | 人工审批/干预节点 |
-| 20 | `script` | 执行 JavaScript 脚本 |
+| 20 | `script` | 执行 JavaScript 脚本（当前项目不可用） |
 | 21 | `variable` | 设置/传递变量值 |
 | 22 | `mailer` | SMTP 邮件发送 |
 | 23 | `dateCalculation` | 日期计算 |
@@ -115,6 +115,7 @@ NocoBase 工作流系统包含两个不同的类型系统：
 - 禁止在节点中使用触发器类型（`collection`、`schedule`、`action`）
 - 禁止在工作流中使用节点类型作为 `type` 字段
 - 禁止使用未在上述列表中的类型
+- 当前项目未安装 JavaScript workflow plugin，禁止创建 `script` 节点，除非用户明确说明插件已安装
 
 ### 触发器完整配置约束（重要）
 
@@ -1252,15 +1253,18 @@ NocoBase 工作流系统包含两个不同的类型系统：
 
 ### 18. Output 节点
 
-- **用途**: 设置工作流执行结果输出，用于返回数据给调用方。
+- **用途**: 为被调用工作流 / 子流程返回结果给调用方。
 - **核心参数**:
   - `type`: 固定值 `'output'`（必需），标识节点类型。
   - `value`: 类型 any，可选，要输出的值，支持使用工作流变量。
+- **使用限制**:
+  - 仅用于 called workflow / subflow。
+  - 不要把它当作普通 workflow 的通用结束节点。
 - **配置示例**:
 ```json
 {
   "type": "output",
-  "title": "设置执行结果",
+  "title": "返回子流程结果",
   "value": "{{$jobsMapByNodeKey.calculation.result}}"
 }
 ```

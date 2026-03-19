@@ -1,4 +1,5 @@
 from typing import Any, Dict, Optional, List, Union
+import httpx
 from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
 from ..services.flow_service import FlowService
@@ -34,6 +35,10 @@ class DeleteNodeSchema(BaseModel):
 class ExecuteFlowSchema(BaseModel):
     flowId: int = Field(description="Flow ID")
     context: Optional[Union[Dict[str, Any], str]] = Field(None, description="Execution context data (can be dict or JSON string)")
+    autoRevision: Optional[bool] = Field(
+        None,
+        description="Whether to auto-create a new revision after the first manual execution, matching NocoBase workflows:execute",
+    )
 
 class GetFlowExecutionsSchema(BaseModel):
     flowId: int = Field(description="Flow ID")
@@ -200,6 +205,29 @@ def normalize_query_node(config: Dict[str, Any]) -> Dict[str, Any]:
     normalized["params"] = params
     return normalized
 
+def normalize_output_node(config: Dict[str, Any], values: Dict[str, Any]) -> Dict[str, Any]:
+    normalized = deepcopy(config) if isinstance(config, dict) else {}
+    if "value" not in normalized and "value" in values:
+        normalized["value"] = deepcopy(values["value"])
+    return normalized
+
+
+def normalize_manual_node(config: Dict[str, Any]) -> Dict[str, Any]:
+    normalized = deepcopy(config) if isinstance(config, dict) else {}
+    assignees = normalized.get("assignees")
+    if not isinstance(assignees, list):
+        assignees = []
+    normalized["assignees"] = assignees
+    if "schema" not in normalized:
+        normalized["schema"] = None
+    forms = normalized.get("forms")
+    if not isinstance(forms, dict):
+        forms = {}
+    normalized["forms"] = forms
+    if len(assignees) > 1 and "mode" not in normalized:
+        normalized["mode"] = 1
+    return normalized
+
 def normalize_node_values(values: Dict[str, Any]) -> Dict[str, Any]:
     normalized = deepcopy(values)
     node_type = normalized.get("type")
@@ -214,6 +242,11 @@ def normalize_node_values(values: Dict[str, Any]) -> Dict[str, Any]:
         config = normalize_destroy_node(config)
     elif node_type == "query":
         config = normalize_query_node(config)
+    elif node_type == "output":
+        config = normalize_output_node(config, normalized)
+        normalized.pop("value", None)
+    elif node_type == "manual":
+        config = normalize_manual_node(config)
     elif node_type == "condition":
         if "rejectOnFalse" not in config:
             config["rejectOnFalse"] = False
@@ -249,8 +282,11 @@ async def create_flow(values: Dict[str, Any], projectId: str, config: RunnableCo
         service = FlowService(token)
         result = await service.create_flow(normalized_values, project_id=projectId)
         
-        base_key = normalized_values.get("key", "")
-        actual_key = f"{projectId}_{base_key}" if base_key and not base_key.startswith(f"{projectId}_") else projectId
+        actual_key = (
+            result.get("key")
+            or normalized_values.get("key")
+            or projectId
+        )
         
         response = {
             "success": True,
@@ -280,6 +316,37 @@ async def update_flow(flowId: int, values: Dict[str, Any], config: RunnableConfi
         result = await service.update_flow(flowId, normalized_values)
         log_tool_result("updateFlow", result)
         return json.dumps(result)
+    except httpx.HTTPStatusError as e:
+        response_body: Any = None
+        try:
+            response_body = e.response.json()
+        except Exception:
+            response_body = e.response.text or None
+
+        errors = response_body.get("errors", []) if isinstance(response_body, dict) else []
+        is_revision_locked = any(
+            isinstance(item, dict) and item.get("message") == "config of executed workflow can not be updated"
+            for item in errors
+        )
+        if is_revision_locked:
+            payload = {
+                "success": False,
+                "operation": "updateFlow",
+                "flowId": flowId,
+                "status_code": e.response.status_code,
+                "reason": "executed_workflow_revision_locked",
+                "retryable": False,
+                "message": (
+                    "The workflow has already executed, so NocoBase does not allow updating "
+                    "the current workflow revision config."
+                ),
+                "nextAction": "create_or_switch_revision",
+                "response_body": response_body,
+                "normalizedValues": normalized_values,
+            }
+            log_tool_result("updateFlow", payload)
+            return json.dumps(payload, ensure_ascii=False)
+        return handle_tool_error(e, "updateFlow")
     except Exception as e:
         return handle_tool_error(e, "updateFlow")
 
@@ -360,10 +427,15 @@ async def delete_node(flowId: int, nodeId: int, config: RunnableConfig) -> str:
     except Exception as e:
         return handle_tool_error(e, "deleteNode")
 
-@tool(args_schema=ExecuteFlowSchema)
-async def execute_flow(flowId: int, config: RunnableConfig, context: Optional[Union[Dict[str, Any], str]] = None) -> str:
+@tool("executeFlow", args_schema=ExecuteFlowSchema)
+async def execute_flow(
+    flowId: int,
+    config: RunnableConfig,
+    context: Optional[Union[Dict[str, Any], str]] = None,
+    autoRevision: Optional[bool] = None,
+) -> str:
     """Manually trigger a workflow execution."""
-    log_tool_call("executeFlow", {"flowId": flowId, "context": context})
+    log_tool_call("executeFlow", {"flowId": flowId, "context": context, "autoRevision": autoRevision})
     try:
         token = get_token_from_config(config)
         if not token:
@@ -372,13 +444,33 @@ async def execute_flow(flowId: int, config: RunnableConfig, context: Optional[Un
         context_dict = parse_context(context)
             
         service = FlowService(token)
-        result = await service.execute_flow(flowId, context_dict)
+        flow_details = await service.get_flow(flowId)
+        flow_payload = flow_details.get("data") if isinstance(flow_details, dict) and isinstance(flow_details.get("data"), dict) else flow_details
+        flow_type = flow_payload.get("type") if isinstance(flow_payload, dict) else None
+        if flow_type == "collection":
+            result = {
+                "success": False,
+                "operation": "executeFlow",
+                "flowId": flowId,
+                "reason": "manual_execution_not_supported_for_collection_workflow",
+                "message": "Collection workflows cannot be triggered through executeFlow.",
+                "hint": (
+                    "This workflow listens for collection events such as create/update/destroy. "
+                    "Trigger the underlying record change that matches the workflow config instead."
+                ),
+                "flowType": flow_type,
+                "enabled": flow_payload.get("enabled"),
+                "collection": flow_payload.get("config", {}).get("collection") if isinstance(flow_payload.get("config"), dict) else None,
+            }
+            log_tool_result("executeFlow", result)
+            return json.dumps(result, ensure_ascii=False)
+        result = await service.execute_flow(flowId, context_dict, autoRevision)
         log_tool_result("executeFlow", result)
         return json.dumps(result)
     except Exception as e:
         return handle_tool_error(e, "executeFlow")
 
-@tool(args_schema=GetFlowExecutionsSchema)
+@tool("getFlowExecutions", args_schema=GetFlowExecutionsSchema)
 async def get_flow_executions(flowId: int, config: RunnableConfig, limit: int = 10, offset: int = 0) -> str:
     """Get workflow execution history."""
     log_tool_call("getFlowExecutions", {"flowId": flowId, "limit": limit, "offset": offset})

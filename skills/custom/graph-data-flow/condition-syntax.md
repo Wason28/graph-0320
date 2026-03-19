@@ -85,15 +85,17 @@ Condition configuration follows NocoBase's filter syntax, supports logical opera
 ### In createFlow (Trigger Condition)
 ```javascript
 {
+  projectId: "proj_1",
   values: {
     title: "Status Change Trigger Workflow",
     type: "collection",
     enabled: true,
-    options: {
-      on: "updated",
+    config: {
       collection: "orders",
+      mode: 2,
       changed: ["status"],
-      condition: { "$and": [ { "status": { "$eq": "completed" } } ] }
+      condition: { "$and": [ { "status": { "$eq": "completed" } } ] },
+      appends: []
     }
   }
 }

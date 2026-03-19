@@ -13,12 +13,35 @@ from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 
 _ = load_dotenv()
 
-if os.getenv("LANGSMITH_TRACING", "").lower() == "true":
+def _looks_placeholder(value: str | None) -> bool:
+    if value is None:
+        return True
+    normalized = str(value).strip()
+    if not normalized:
+        return True
+    lowered = normalized.lower()
+    return lowered in {
+        "your_langchain_api_key",
+        "your_langsmith_api_key",
+        "changeme",
+        "placeholder",
+        "${langsmith_api_key}",
+        "${langchain_api_key}",
+    }
+
+
+if os.getenv("LANGSMITH_TRACING", "").lower() == "true" and (
+    not _looks_placeholder(os.getenv("LANGSMITH_API_KEY"))
+    or not _looks_placeholder(os.getenv("LANGCHAIN_API_KEY"))
+):
     os.environ["LANGSMITH_TRACING"] = "true"
     os.environ["LANGSMITH_ENDPOINT"] = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
     os.environ["LANGSMITH_API_KEY"] = os.getenv("LANGSMITH_API_KEY", "")
     os.environ["LANGSMITH_PROJECT"] = os.getenv("LANGSMITH_PROJECT", "default")
     print(f"LangSmith tracing enabled for project: {os.environ['LANGSMITH_PROJECT']}")
+else:
+    os.environ["LANGSMITH_TRACING"] = "false"
+    os.environ.pop("LANGCHAIN_TRACING_V2", None)
 
 app = FastAPI(title="Graph Agent API")
 

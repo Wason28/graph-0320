@@ -1,5 +1,11 @@
 # Best Practices
 
+## Payload Wrapper Rule
+
+- For `createNode` / `updateNode`, keep shared node fields at `values.*` and place node-specific settings under `values.config.*`.
+- For `createFlow` / `updateFlow`, keep trigger-specific settings under `values.config.*`.
+- After writes, use `getFlow` or `listFlows` to confirm the saved workflow still has complete trigger config and a valid node chain.
+
 ## Node Configuration Completeness Constraint (Important)
 
 **When configuring nodes, must use all available parameters as completely as possible to ensure configuration comprehensiveness.**

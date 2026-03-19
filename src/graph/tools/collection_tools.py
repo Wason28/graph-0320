@@ -39,7 +39,7 @@ def is_already_exists_error(error: Exception) -> bool:
     error_msg = extract_error_message(error).lower()
     return "already exists" in error_msg or "已存在" in error_msg
 
-@tool(args_schema=ListCollectionsSchema)
+@tool("listCollections", args_schema=ListCollectionsSchema)
 async def list_collections(projectId: str, config: RunnableConfig) -> str:
     """Get all collections for a specific project. Collections are filtered by project_id prefix."""
     log_tool_call("listCollections", {"projectId": projectId})

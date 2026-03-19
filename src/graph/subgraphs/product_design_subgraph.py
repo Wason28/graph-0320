@@ -9,6 +9,8 @@ import operator
 from src.config import config
 from ..tools.sequential_thinking_tools import sequential_thinking
 from ..utils.prompt_builder import build_product_design_prompt
+from ..utils.model_retry import ainvoke_with_retry
+from ..utils.additional_context import get_parent_task_content
 
 # Define state
 class ProductDesignInput(TypedDict):
@@ -54,8 +56,8 @@ async def prepare_input(state: ProductDesignSubgraphState) -> Dict[str, Any]:
     todo = input_data["currentTodo"]
     additional_context = input_data.get("additionalContext", {})
     
-    parent_task_info = additional_context.get("parentTaskInfo")
-    parent_task_str = f"父任务：{parent_task_info.get('content')}" if parent_task_info else ""
+    parent_task_content = get_parent_task_content(additional_context)
+    parent_task_str = f"父任务：{parent_task_content}" if parent_task_content else ""
     
     user_requirements = additional_context.get("userRequirements")
     user_req_str = f"用户需求：{user_requirements}" if user_requirements else ""
@@ -91,10 +93,14 @@ async def product_design_node(state: ProductDesignSubgraphState) -> Dict[str, An
     model = get_model()
     model_with_tools = model.bind_tools(tools)
     
-    response = await model_with_tools.ainvoke([
-        {"role": "system", "content": system_message_content},
-        *messages
-    ])
+    response = await ainvoke_with_retry(
+        model_with_tools,
+        [
+            {"role": "system", "content": system_message_content},
+            *messages,
+        ],
+        operation="product_design_node",
+    )
     
     if response.tool_calls:
         return {

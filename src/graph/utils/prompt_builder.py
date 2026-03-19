@@ -329,7 +329,7 @@ class DataStructurePromptBuilder(TemplatePromptBuilder):
     template_path = "data_structure/data_structure_combined"
 
     def load_template(self) -> str:
-        skill_content = load_skill("graph-data-structure")
+        skill_content = load_skill("graph-data-structure", inline_refs=False)
         if skill_content:
             return skill_content
         return super().load_template()
@@ -354,7 +354,7 @@ class DataPagePromptBuilder(TemplatePromptBuilder):
     template_path = "data_page/data_page_combined"
 
     def load_template(self) -> str:
-        skill_content = load_skill("graph-data-page")
+        skill_content = load_skill("graph-data-page", inline_refs=False)
         if skill_content:
             return skill_content
         return super().load_template()

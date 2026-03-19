@@ -23,6 +23,7 @@ class ToolCallWithDeps:
         return ToolCall(name=self.name, args=self.args, id=self.id)
 
 DEPENDENCY_RULES: Dict[str, List[str]] = {
+    "set_current_project": ["create_project"],
     "createRecord": ["fetchCollections"],
     "updateRecord": ["fetchCollections"],
     "deleteRecord": ["fetchCollections"],

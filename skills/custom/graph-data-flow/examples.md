@@ -22,12 +22,25 @@ Query data source, update or create records based on conditions.
 
 ## Example Workflow Building Process
 
-1. Use `createFlow` to create workflow
-2. Use `createNode` to add first node (no upstream node)
-3. Use `createNode` to add subsequent nodes (set `upstreamId` to previous node's `id`)
-4. Use `enableFlow` to activate workflow
-5. Use `executeFlow` to test workflow execution
-6. Use `getFlowExecutions` to view execution results
+1. Use `createFlow` with the current `projectId` to create workflow
+2. Use `createNode` to add the first executable node (no `upstreamId`)
+3. Use `createNode` to add subsequent nodes (set `upstreamId` to the previous node's `id`)
+4. Use `getFlow` to verify trigger config and node chain were persisted correctly
+5. Use `updateFlow({ values: { enabled: true } })` to activate workflow
+6. If `executeFlow` is available in the current tool list, use it with `context` for manual testing
+7. If `getFlowExecutions` is available in the current tool list, inspect execution history by `workflowId`
+
+**Manual Execution Example**:
+```javascript
+{
+  flowId: 123,
+  context: {
+    orderId: "SO-2026-0001",
+    status: "completed"
+  },
+  autoRevision: true
+}
+```
 
 ---
 
@@ -38,6 +51,7 @@ Query data source, update or create records based on conditions.
 **Workflow Configuration**:
 ```javascript
 {
+  projectId: "proj_1",
   values: {
     title: "Update Inventory After Outbound Order Completed",
     type: "collection",

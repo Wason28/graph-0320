@@ -20,6 +20,26 @@ npm run dev
 ### 3. 访问前端
 - 地址: http://localhost:3000
 
+### 4. 运行自动化测试
+
+如果你要验证最近补充的“skill 逐层披露”和“自动路由”能力，建议优先运行：
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_coordinator_auto_routes_data_flow.py tests/test_chat_graph_routes_backend_tool_calls.py tests/integration/test_data_flow_skill_on_demand_e2e.py -q
+```
+
+这 3 条测试分别覆盖：
+- `tests/test_coordinator_auto_routes_data_flow.py`：coordinator 遇到流程类请求时，是否自动生成 `call_data_flow_manager`
+- `tests/test_chat_graph_routes_backend_tool_calls.py`：`chat_graph` 是否把后端 tool call 正确路由到 `tool_node`
+- `tests/integration/test_data_flow_skill_on_demand_e2e.py`：data-flow manager 是否保持精简 prompt，并在需要时按需调用 `readGraphDataFlowDoc`
+
+如果测试结束后看到 LangSmith `403 Forbidden`，通常只是链路上报失败，不影响 pytest 成败。需要静默时可先执行：
+
+```powershell
+$env:LANGCHAIN_TRACING_V2="false"
+$env:LANGSMITH_TRACING="false"
+```
+
 ---
 
 ## 完整测试场景：电商系统设计
@@ -299,6 +319,20 @@ npm run dev
 **验证点**：
 - [ ] 正确调用子图
 - [ ] 返回设计结果
+
+#### 测试 4.10：验证 skill 逐层披露
+**方式**：运行自动化测试 `tests/integration/test_data_flow_skill_on_demand_e2e.py`
+**验证点**：
+- [ ] 第一轮 data-flow system prompt 包含 `On-Demand Loading`
+- [ ] 第一轮 prompt 不提前内联 `nodes/overview.md` 正文
+- [ ] 模型可按需调用 `readGraphDataFlowDoc`
+- [ ] 第二轮模型输入收到工具返回的节点概览文档
+
+#### 测试 4.11：验证流程请求自动路由
+**方式**：运行自动化测试 `tests/test_coordinator_auto_routes_data_flow.py` 与 `tests/test_chat_graph_routes_backend_tool_calls.py`
+**验证点**：
+- [ ] coordinator 将流程类请求自动路由到 `call_data_flow_manager`
+- [ ] `chat_graph` 将该后端 tool call 继续转发到 `tool_node`
 
 ---
 

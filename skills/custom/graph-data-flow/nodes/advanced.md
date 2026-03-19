@@ -1,9 +1,20 @@
 # Advanced Nodes
 
+## Payload Shape Rule
+
+- In actual `createNode` / `updateNode` calls, keep common node fields at `values.*` and put advanced-node-specific settings under `values.config.*`.
+- Exception: `output` may be authored as top-level `values.value`, and the tool layer will normalize it into `values.config.value`.
+- Important: `output` is for called workflow / subflow return values, not a generic ordinary-workflow terminal node.
+- In the tables below, `content`, `arguments`, `value`, `target`, and similar fields mean `values.config.<field>` unless explicitly noted otherwise.
+
 ## 1. JavaScript Script Node
 
 ### 节点用途
 执行JavaScript脚本进行复杂逻辑处理，支持参数传递和超时控制。
+
+### 当前项目状态
+当前项目未安装 NocoBase JavaScript workflow plugin，因此 `script` 节点当前不可用。
+在本项目中不要创建 `script` 节点；只有在用户明确说明插件已安装后才可使用。
 
 ### 标准 type
 `script`
@@ -311,7 +322,7 @@
 ## 5. Output Node
 
 ### 节点用途
-设置工作流执行结果输出，用于向调用者返回数据。
+设置被调用工作流（called workflow / subflow）的返回值，用于向调用方返回数据。
 
 ### 标准 type
 `output`
@@ -321,16 +332,18 @@
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | `type` | string | ✅ 必填 | - | 固定值 `'output'` |
-| `value` | any | ✅ 必填 | - | 工作流输出值，支持变量引用 |
+| `value` | any | ✅ 必填 | - | 返回给调用方的值，支持变量引用 |
 
 ### 结构约束
 
-1. **输出值类型**：支持任意类型（对象、数组、字符串、数字等）
-2. **变量引用**：`value` 支持工作流变量
+1. **使用范围**：仅用于被其他工作流调用的 called workflow / subflow
+2. **返回值类型**：支持任意类型（对象、数组、字符串、数字等）
+3. **变量引用**：`value` 支持工作流变量
 
 ### 拓扑约束
-- 通常作为工作流的最后一个节点
+- 通常作为 called workflow / subflow 的最后一个节点
 - 需设置 `upstreamId` 指向上游节点
+- 不要把它当作普通 workflow 的通用结束/响应节点
 
 ### 完整配置示例
 
@@ -338,7 +351,7 @@
 {
   "key": "set_output",
   "type": "output",
-  "title": "设置输出",
+  "title": "返回子流程结果",
   "upstreamId": 1001,
   "value": "{{$jobsMapByNodeKey.calculation.result}}"
 }
@@ -360,7 +373,8 @@
 
 - [ ] `value` 已设置
 - [ ] `upstreamId` 已正确设置
-- [ ] 作为工作流终点使用
+- [ ] 当前流程确实是 called workflow / subflow
+- [ ] 作为子流程返回节点使用，而不是普通工作流通用终点
 
 ---
 

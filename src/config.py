@@ -10,6 +10,46 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(_PROJECT_ROOT / ".env.local", override=True)
 load_dotenv(_PROJECT_ROOT / ".env", override=False)
 
+
+def _looks_placeholder(value: str | None) -> bool:
+    if value is None:
+        return True
+    normalized = str(value).strip()
+    if not normalized:
+        return True
+    lowered = normalized.lower()
+    return lowered in {
+        "your_langchain_api_key",
+        "your_langsmith_api_key",
+        "changeme",
+        "placeholder",
+        "${langsmith_api_key}",
+        "${langchain_api_key}",
+    }
+
+
+def _sanitize_langsmith_env() -> None:
+    tracing_enabled = os.getenv("LANGSMITH_TRACING", "").strip().lower() == "true"
+    if not tracing_enabled:
+        return
+
+    langsmith_api_key = os.getenv("LANGSMITH_API_KEY")
+    langchain_api_key = os.getenv("LANGCHAIN_API_KEY")
+    has_real_key = not _looks_placeholder(langsmith_api_key) or not _looks_placeholder(langchain_api_key)
+
+    if has_real_key:
+        return
+
+    # Avoid noisy 401/403 upload attempts during tests and local runs when tracing
+    # is enabled in `.env` but no real LangSmith credentials are configured.
+    os.environ["LANGSMITH_TRACING"] = "false"
+    os.environ.pop("LANGCHAIN_TRACING_V2", None)
+    os.environ.pop("LANGSMITH_API_KEY", None)
+    os.environ.pop("LANGCHAIN_API_KEY", None)
+
+
+_sanitize_langsmith_env()
+
 class OpenAIConfig:
     BASE_URL = os.getenv("OPENAI_BASE_URL")
     # Default to GPT unless the user overrides via OPENAI_MODEL.

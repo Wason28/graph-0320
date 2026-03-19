@@ -1,5 +1,10 @@
 # Control Flow Nodes
 
+## Payload Shape Rule
+
+- In actual `createNode` / `updateNode` calls, keep common node fields at `values.*` and put control-flow-specific settings under `values.config.*`.
+- In the tables below, `mode`, `rejectOnFalse`, `engine`, `condition`, and similar fields mean `values.config.<field>`.
+
 ## 1. Parallel Branch Node
 
 ### 节点用途

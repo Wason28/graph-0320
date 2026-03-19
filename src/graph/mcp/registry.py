@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -11,7 +12,8 @@ from ..services.flow_service import FlowService
 from ..services.page_service import PageService
 from ..services.project_service import ProjectService
 from ..services.record_service import RecordService
-from ..tools import all_tools
+from ..tools.manager_scope import get_required_manager
+from ..tools import get_all_tools
 
 
 def _snake_to_camel(name: str) -> str:
@@ -19,6 +21,14 @@ def _snake_to_camel(name: str) -> str:
     if not parts:
         return name
     return parts[0] + "".join(part[:1].upper() + part[1:] for part in parts[1:] if part)
+
+
+def _camel_to_snake(name: str) -> str:
+    if not name:
+        return name
+    if "_" in name:
+        return name
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
 def _tool_schema(tool: Any) -> dict[str, Any]:
@@ -59,67 +69,35 @@ def build_runtime_config(
     }
 
 
-_TOOL_BY_SNAKE_NAME = {tool.name: tool for tool in all_tools}
+_TOOL_BY_NATIVE_NAME = {tool.name: tool for tool in get_all_tools()}
 
 
 def _build_aliases() -> dict[str, Any]:
     aliases: dict[str, str] = {
         # Common legacy aliases in prompt templates / user habits
-        "fetchCollections": "list_collections",
-        "fetchFields": "list_fields",
-        "callDataStructureManager": "call_data_structure_manager",
-        "callDataFlowManager": "call_data_flow_manager",
-        "callDataPageManager": "call_data_page_manager",
-        # Workflow tool legacy camelCase aliases
-        "createFlow": "create_flow",
-        "updateFlow": "update_flow",
-        "getFlow": "get_flow",
-        "createNode": "create_node",
-        "updateNode": "update_node",
-        "deleteNode": "delete_node",
-        "executeFlow": "execute_flow",
-        "getFlowExecutions": "get_flow_executions",
-        "listFlows": "list_flows",
-        "deleteFlow": "delete_flow",
-        # Common CRUD camelCase aliases
-        "listProjects": "list_projects",
-        "getCurrentProject": "get_current_project",
-        "setCurrentProject": "set_current_project",
-        "createProject": "create_project",
-        "updateProject": "update_project",
-        "deleteProject": "delete_project",
-        "listCollections": "list_collections",
-        "createCollection": "create_collection",
-        "updateCollection": "update_collection",
-        "deleteCollection": "delete_collection",
-        "fetchCollectionData": "fetch_collection_data",
-        "listFields": "list_fields",
-        "createField": "create_field",
-        "updateField": "update_field",
-        "deleteField": "delete_field",
-        "listPages": "list_pages",
-        "getPage": "get_page",
-        "createPage": "create_page",
-        "updatePage": "update_page",
-        "deletePage": "delete_page",
-        "getUiSchema": "get_ui_schema",
-        "updateUiSchema": "update_ui_schema",
+        "fetchCollections": "listCollections",
+        "fetchFields": "listFields",
     }
     out: dict[str, Any] = {}
     for alias, target in aliases.items():
-        tool = _TOOL_BY_SNAKE_NAME.get(target)
+        tool = _TOOL_BY_NATIVE_NAME.get(target)
         if tool is not None:
             out[alias] = tool
     return out
 
 
-# Expose both snake_case (native) and selected camelCase aliases to maximize compatibility.
-TOOL_REGISTRY: dict[str, Any] = dict(_TOOL_BY_SNAKE_NAME)
+# Expose native names first.
+TOOL_REGISTRY: dict[str, Any] = dict(_TOOL_BY_NATIVE_NAME)
 TOOL_REGISTRY.update(_build_aliases())
 
-# Also expose a camelCase form for every snake tool, but only if it does not collide.
-for snake_name, tool in _TOOL_BY_SNAKE_NAME.items():
-    TOOL_REGISTRY.setdefault(_snake_to_camel(snake_name), tool)
+# Also expose snake_case and camelCase mirrors for every tool when they differ.
+for native_name, tool in _TOOL_BY_NATIVE_NAME.items():
+    snake_name = _camel_to_snake(native_name)
+    camel_name = _snake_to_camel(native_name)
+    if snake_name != native_name:
+        TOOL_REGISTRY.setdefault(snake_name, tool)
+    if camel_name != native_name:
+        TOOL_REGISTRY.setdefault(camel_name, tool)
 
 
 @dataclass(frozen=True)
@@ -204,6 +182,13 @@ async def invoke_graph_tool(
     thread_id: str = "graph-mcp",
     metadata: dict[str, Any] | None = None,
 ) -> Any:
+    required_manager = get_required_manager(tool_name)
+    if required_manager is not None:
+        raise PermissionError(
+            f"Tool '{tool_name}' cannot run directly via the shared tool registry. "
+            f"Call '{required_manager}' first."
+        )
+
     tool = TOOL_REGISTRY.get(tool_name)
     if tool is None:
         raise KeyError(f"Unknown graph tool: {tool_name}")
@@ -245,4 +230,3 @@ async def invoke_graph_service(
     if inspect.isawaitable(result):
         result = await result
     return _json_or_raw(result)
-

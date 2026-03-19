@@ -51,29 +51,48 @@ class FlowService(ApiService):
 
     async def update_node(self, flow_id: int, node_id: int, params: Dict[str, Any]) -> Dict[str, Any]:
         return await self.post(
-            f"/workflows/{flow_id}/nodes:update",
+            "/flow_nodes:update",
             json=params,
             params={"filterByTk": node_id}
         )
 
     async def delete_node(self, flow_id: int, node_id: int) -> None:
-        await self.delete(
-            f"/workflows/{flow_id}/nodes:destroy",
+        await self.post(
+            "/flow_nodes:destroy",
             params={"filterByTk": node_id}
         )
 
-    async def execute_flow(self, flow_id: int, context: Optional[Dict[str, Any]] = None) -> Any:
-        return await self.post(f"/workflows/{flow_id}/execute", json=context or {})
+    async def execute_flow(
+        self,
+        flow_id: int,
+        context: Optional[Dict[str, Any]] = None,
+        auto_revision: Optional[bool] = None,
+    ) -> Any:
+        params: Dict[str, Any] = {"filterByTk": flow_id}
+        if auto_revision is not None:
+            params["autoRevision"] = 1 if auto_revision else 0
+        return await self.post(
+            "/workflows:execute",
+            params=params,
+            json={"values": context or {}},
+        )
 
     async def get_flow_executions(self, flow_id: int, limit: int = 10, offset: int = 0) -> List[Dict[str, Any]]:
-        params = {"limit": limit, "offset": offset}
-        response = await self.get(f"/workflows/{flow_id}/executions:list", params=params)
+        page_size = max(limit, 1)
+        page = max((offset // page_size) + 1, 1)
+        params = {
+            "filter": json.dumps({"workflowId": flow_id}),
+            "sort": "-id",
+            "page": page,
+            "pageSize": page_size,
+        }
+        response = await self.get("/executions:list", params=params)
         if isinstance(response, dict) and 'data' in response:
             return response['data']
         return response if isinstance(response, list) else []
 
     async def delete_flow(self, flow_id: int) -> None:
-        await self.delete(
+        await self.post(
             "/workflows:destroy",
             params={"filterByTk": flow_id}
         )

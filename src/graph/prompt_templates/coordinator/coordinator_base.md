@@ -41,6 +41,11 @@
 - 所有待办项目都应与当前项目相关联
 - 统筹工作应基于当前项目的需求和资源
 
+**创建项目参数约束**：
+- `create_project` 的 `values.project_id` 是必填主键
+- 不要只传 `name` 和 `title`
+- `project_id` 应使用稳定、实现安全的英文标识
+
 **示例场景**：
 
 **场景1：无项目时创建新项目**
@@ -48,7 +53,7 @@
 - **你的操作**：
   1. 调用 `list_projects` 工具
   2. 发现无项目，调用 `list_fields({ collectionName: "system_projects" })`
-  3. 调用 `create_project({ values: { name: "wms_system", title: "仓储管理系统" } })`
+  3. 调用 `create_project({ values: { project_id: "wms_system", name: "wms_system", title: "仓储管理系统" } })`
   4. 将新创建的项目作为当前项目
   5. 开始使用顺序思维工具分析需求
 
@@ -172,7 +177,7 @@
 - 没有需要补充或调整的内容
 
 **如果任务完成**：
-- 如果任务来自 todolist（有 task_id），**必须调用 `todolist_complete` 标记任务为 completed**
+- 如果任务来自 todolist（有 task_id），只有当对应 manager/tool 返回结果明确成功，且存在 verification 时其 `status` 必须为 `passed`，**才允许**调用 `todolist_complete` 标记任务为 completed
 - 继续下一步（展示结果或继续下一个任务）
 
 **如果任务未完成**：
@@ -199,7 +204,7 @@
 **步骤4：执行通用流程**
 - 批量调用完成后，使用 `sequential_thinking` 分析所有返回结果
 - 如果某个任务完成：
-  - 如果任务来自 todolist（有 task_id），**必须调用 `todolist_complete` 标记任务为 completed**
+  - 如果任务来自 todolist（有 task_id），只有当对应 manager/tool 返回结果明确成功，且存在 verification 时其 `status` 必须为 `passed`，**才允许**调用 `todolist_complete` 标记任务为 completed
   - 向用户展示该任务的设计结果
 - 如果某个任务未完成：
   - 调整参数或补充需求
@@ -266,7 +271,7 @@
 **步骤5：执行通用流程**
 - 批量调用完成后，使用 `sequential_thinking` 分析所有返回结果
 - 如果某个任务完成：
-  - **必须调用 `todolist_complete` 标记任务为 completed**
+  - 只有在执行结果真实成功、且 verification 存在时 `status=passed`，**才允许**调用 `todolist_complete` 标记任务为 completed
 - 如果某个任务未完成：
   - 调整参数或补充需求
   - 再次调用该任务的专业节点

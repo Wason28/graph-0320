@@ -25,11 +25,11 @@ The `type` field of workflow nodes **can only use the node types defined below**
 | 17 | `action` | Trigger after request initiated via action button or API completes | Triggers |
 | 18 | `collection` | Trigger when data in data table changes | Triggers |
 | 19 | `schedule` | Trigger based on preset time conditions | Triggers |
-| 20 | `script` | Execute JavaScript script in sandbox worker | Advanced |
+| 20 | `script` | Execute JavaScript script in sandbox worker — currently unavailable in this project | Advanced |
 | 21 | `manual` | Manual approval/intervention node | Advanced |
 | 22 | `calculation` | Calculate expression based on calculation engine | Advanced |
 | 23 | `variable` | Set/pass variable values | Advanced |
-| 24 | `output` | Set workflow execution result output | Advanced |
+| 24 | `output` | Return a value from a called workflow / subflow to its caller | Advanced |
 | 25 | `json-variable-mapping` | Map arbitrary JSON data to structured variables | Advanced |
 | 26 | `json-query` | Transform or calculate values from complex JSON data | Advanced |
 | 27 | `dateCalculation` | Date calculation pipeline | Advanced |
@@ -47,3 +47,4 @@ If user requirements exceed the capabilities of the above node types, clearly in
 - Always align node `type` with the exact runtime type above.
 - Do not convert node types to kebab-case or camel variants not listed here.
 - For plugin nodes (`parallel`, `loop`, `delay`, `script`, `manual`, `json-*`, `dateCalculation`), ensure related plugins are enabled in the target NocoBase app.
+- Project-specific override: treat `script` as unavailable unless the JavaScript workflow plugin has been installed and confirmed.

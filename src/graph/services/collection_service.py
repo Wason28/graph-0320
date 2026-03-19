@@ -62,7 +62,7 @@ class CollectionService(ApiService):
         )
 
     async def delete_collection(self, collection_name: str) -> None:
-        await self.delete(
+        await self.post(
             "/collections:destroy",
             params={"filterByTk": collection_name}
         )

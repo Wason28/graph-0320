@@ -4,7 +4,7 @@ from langchain_core.runnables import RunnableConfig
 from ..services.page_service import PageService
 from ..utils.tool_utils import get_token_from_config, get_project_id_from_config, handle_tool_error, log_tool_call, log_tool_result, create_error_response
 import json
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 class ListRoutesSchema(BaseModel):
     pass
@@ -27,9 +27,10 @@ class GetUiSchemaSchema(BaseModel):
 
 class UpdateUiSchemaSchema(BaseModel):
     schema_uid: str = Field(description="UI Schema UID")
-    schema: Dict[str, Any] = Field(description="UI Schema content")
+    schema_payload: Dict[str, Any] = Field(alias="schema", description="UI Schema content")
+    model_config = ConfigDict(populate_by_name=True)
 
-@tool(args_schema=ListRoutesSchema)
+@tool("listPages", args_schema=ListRoutesSchema)
 async def list_pages(config: RunnableConfig) -> str:
     """List all desktop routes (pages, groups, links)."""
     log_tool_call("listPages", {})
@@ -45,7 +46,7 @@ async def list_pages(config: RunnableConfig) -> str:
     except Exception as e:
         return handle_tool_error(e, "listPages")
 
-@tool(args_schema=GetRouteSchema)
+@tool("getPage", args_schema=GetRouteSchema)
 async def get_page(route_id: Union[str, int], config: RunnableConfig) -> str:
     """Get a specific route by ID."""
     log_tool_call("getPage", {"route_id": route_id})
@@ -61,7 +62,7 @@ async def get_page(route_id: Union[str, int], config: RunnableConfig) -> str:
     except Exception as e:
         return handle_tool_error(e, "getPage")
 
-@tool(args_schema=CreateRouteSchema)
+@tool("createPage", args_schema=CreateRouteSchema)
 async def create_page(values: Dict[str, Any], config: RunnableConfig) -> str:
     """Create a new route (page, group, or link).
     
@@ -99,7 +100,7 @@ async def create_page(values: Dict[str, Any], config: RunnableConfig) -> str:
     except Exception as e:
         return handle_tool_error(e, "createPage")
 
-@tool(args_schema=UpdateRouteSchema)
+@tool("updatePage", args_schema=UpdateRouteSchema)
 async def update_page(route_id: Union[str, int], values: Dict[str, Any], config: RunnableConfig) -> str:
     """Update an existing route."""
     log_tool_call("updatePage", {"route_id": route_id, "values": values})
@@ -123,7 +124,7 @@ async def update_page(route_id: Union[str, int], values: Dict[str, Any], config:
     except Exception as e:
         return handle_tool_error(e, "updatePage")
 
-@tool(args_schema=DeleteRouteSchema)
+@tool("deletePage", args_schema=DeleteRouteSchema)
 async def delete_page(route_id: Union[str, int], config: RunnableConfig) -> str:
     """Delete a route."""
     log_tool_call("deletePage", {"route_id": route_id})
@@ -140,7 +141,7 @@ async def delete_page(route_id: Union[str, int], config: RunnableConfig) -> str:
     except Exception as e:
         return handle_tool_error(e, "deletePage")
 
-@tool(args_schema=GetUiSchemaSchema)
+@tool("getUiSchema", args_schema=GetUiSchemaSchema)
 async def get_ui_schema(schema_uid: str, config: RunnableConfig) -> str:
     """Get UI Schema by UID."""
     log_tool_call("getUiSchema", {"schema_uid": schema_uid})
@@ -156,17 +157,25 @@ async def get_ui_schema(schema_uid: str, config: RunnableConfig) -> str:
     except Exception as e:
         return handle_tool_error(e, "getUiSchema")
 
-@tool(args_schema=UpdateUiSchemaSchema)
-async def update_ui_schema(schema_uid: str, schema: Dict[str, Any], config: RunnableConfig) -> str:
+@tool("updateUiSchema", args_schema=UpdateUiSchemaSchema)
+async def update_ui_schema(
+    schema_uid: str,
+    config: RunnableConfig,
+    schema_payload: Optional[Dict[str, Any]] = None,
+    schema: Optional[Dict[str, Any]] = None,
+) -> str:
     """Update UI Schema content."""
-    log_tool_call("updateUiSchema", {"schema_uid": schema_uid, "schema": schema})
+    schema_data = schema if schema is not None else schema_payload
+    if not isinstance(schema_data, dict):
+        schema_data = {}
+    log_tool_call("updateUiSchema", {"schema_uid": schema_uid, "schema": schema_data})
     try:
         token = get_token_from_config(config)
         if not token:
             return create_error_response("Token not found", "updateUiSchema")
             
         service = PageService(token)
-        result = await service.update_ui_schema(schema_uid, schema)
+        result = await service.update_ui_schema(schema_uid, schema_data)
         log_tool_result("updateUiSchema", result)
         return json.dumps(result)
     except Exception as e:

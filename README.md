@@ -1,302 +1,387 @@
-# Graph Agent - 智能项目管理助手
+# Graph Agent
 
-## 简介
-本项目是一个基于 LangGraph 和 CopilotKit 的智能项目管理助手，支持项目管理、记录管理、待办事项跟踪等功能。
+一个面向 NocoBase 场景的 LangGraph 智能代理项目。
+
+它把产品设计、数据建模、工作流编排、数据页面生成和项目上下文管理整合到一个后端 graph 中，并同时暴露三种入口：
+
+- Web API / CopilotKit 前后端联调
+- 本地 CLI 对话式调试
+- MCP stdio server 供外部编排器或 IDE 调用
+
+## 当前定位
+
+这个仓库不是一个单纯的聊天机器人 demo，而是一个围绕 NocoBase 元数据与业务配置做自动化操作的 agent runtime：
+
+- 通过 `ProjectService`、`CollectionService`、`FieldService`、`FlowService`、`PageService`、`RecordService` 直接访问 NocoBase API
+- 通过 LangGraph coordinator + tool loop 进行多轮工具调用
+- 通过 manager 路由把复杂任务分发到产品设计、数据结构、数据流程、数据页面四个领域子图
+- 通过 `skills/` 实现 skill-first 提示词组织，并支持按需加载文档
+- 通过 MCP registry 暴露 snake_case、camelCase 和兼容别名工具名
+
+## 主要能力
+
+### 1. 项目与上下文管理
+
+- 项目列表、创建、更新、删除
+- 设置和读取当前项目
+- `CURRENT_PROJECT_ID` 会持久化到 `.env.local`
+- 运行时上下文会在工具执行后自动回写到 graph state
+
+### 2. 数据结构管理
+
+- 创建、更新、删除 collection
+- 创建、更新、删除 field
+- 支持围绕 NocoBase 建模约束的 skill-first 指导
+
+### 3. 数据流程管理
+
+- 创建、更新、查询、删除 workflow
+- 创建、更新、删除 workflow node
+- 查询 workflow execution 历史
+- 对 `executeFlow` 增加了更明确的保护：`collection` 类型流程不会再误走手动执行
+- 对执行锁定、`workflow not triggered` 等错误返回结构化提示
+
+### 4. 数据页面管理
+
+- 页面路由创建、更新、删除
+- UI schema 获取与更新
+- 页面技能文档支持按需加载，避免把大段规范全部塞进 system prompt
+
+### 5. 产品设计与总控编排
+
+- coordinator 根据意图自动路由到对应 manager
+- 对管理器与底层实现工具做了边界限制，避免跨层误调用
+- 支持简单回复、任务拆解、项目选择建议等流程
+
+### 6. MCP 集成
+
+- 暴露 `graphChat` 高层入口
+- 暴露全量 graph tools
+- 暴露 graph service catalog 和 service call wrapper
+- 兼容 `createFlow` / `create_flow` / `callDataFlowManager` 这类多命名风格
+
+## 仓库结构
+
+```text
+.
+├── src/
+│   ├── api.py                         # FastAPI + CopilotKit / AG-UI 入口
+│   ├── config.py                      # 环境变量加载与运行时配置
+│   ├── main.py                        # CLI 入口
+│   └── graph/
+│       ├── chat_graph.py              # LangGraph 主图与工具执行节点
+│       ├── nodes/coordinator.py       # coordinator 决策与路由逻辑
+│       ├── subgraphs/                 # data_flow / data_page / data_structure / product_design
+│       ├── tools/                     # 项目、记录、结构、流程、页面、路由等工具
+│       ├── services/                  # NocoBase API service 封装
+│       ├── mcp/                       # MCP server 与 registry
+│       ├── utils/                     # prompt、上下文、日志、重试、skill 解析等
+│       └── types/                     # state / todo 类型定义
+├── skills/                            # skill-first 提示词与分领域规范
+│   ├── custom/graph-coordinator/
+│   ├── custom/graph-data-structure/
+│   ├── custom/graph-data-flow/
+│   ├── custom/graph-data-page/
+│   ├── custom/graph-product-design/
+│   └── custom/graph-simple-response/
+├── frontend/                          # Next.js + CopilotKit React 前端
+├── tests/                             # 单测与集成测试
+├── run-cli.sh / run-cli.ps1           # CLI 启动脚本
+├── run-mcp.sh / run-mcp.ps1           # MCP 启动脚本
+└── pyproject.toml / package.json      # Python / Node 依赖与脚本
+```
 
 ## 技术栈
 
 ### 后端
-- **FastAPI**: 高性能 Python Web 框架
-- **LangGraph**: 构建复杂 AI Agent 工作流
-- **CopilotKit**: AI Agent 前后端集成框架
-- **OpenAI**: LLM 模型支持
+
+- Python 3.10 - 3.12
+- LangGraph
+- LangChain / langchain-openai
+- FastAPI
+- CopilotKit + AG-UI LangGraph endpoint
+- MCP
+- httpx
+- python-dotenv
 
 ### 前端
-- **Next.js 16**: React 全栈框架
-- **CopilotKit React**: AI 聊天界面组件
-- **Tailwind CSS**: 原子化 CSS 框架
-- **TypeScript**: 类型安全
 
-## 项目结构
+- Next.js 16
+- React 19
+- CopilotKit React UI
+- TypeScript
+- Tailwind CSS 4
 
+## 环境变量与配置约定
+
+`src/config.py` 当前的加载顺序是：
+
+1. `.env.local`（优先，覆盖同名变量）
+2. `.env`（团队共享默认值）
+
+建议这样使用：
+
+- `.env`：可共享、非敏感默认配置
+- `.env.local`：本机密钥、调试开关、`CURRENT_PROJECT_ID`
+- `.env.example` / `.env.local.example`：模板文件
+
+最常用变量：
+
+```bash
+# OpenAI / OpenAI-compatible provider
+OPENAI_API_KEY=
+OPENAI_BASE_URL=
+OPENAI_MODEL=gpt-5.2
+OPENAI_TEMPERATURE=0
+OPENAI_PROXY=
+OPENAI_USE_RESPONSES_API=
+
+# NocoBase
+NOCOBASE_BASE_URL=http://localhost:13000/api
+NOCOBASE_TOKEN=
+NOCOBASE_TIMEOUT=30000
+
+# App
+LANGGRAPH_PORT=8123
+CURRENT_PROJECT_ID=
+
+# Optional debugging
+GRAPH_CLI_DEBUG_TOOLS=1
+LANGSMITH_TRACING=false
+LANGSMITH_API_KEY=
+LANGSMITH_PROJECT=default
 ```
-graph/
-├── src/                    # Python 后端源码
-│   ├── api.py             # FastAPI 入口（CopilotKit 集成）
-│   ├── config.py          # 配置管理
-│   ├── main.py            # 命令行入口
-│   └── graph/             # LangGraph 核心逻辑
-│       ├── chat_graph.py  # 主工作流定义
-│       ├── nodes/         # 节点实现
-│       ├── tools/         # 工具定义
-│       ├── subgraphs/     # 子图逻辑
-│       ├── services/      # 外部服务集成
-│       └── types/         # 类型定义
-├── frontend/              # Next.js 前端
-│   ├── src/
-│   │   ├── app/          # 页面和 API 路由
-│   │   ├── components/   # React 组件
-│   │   └── lib/          # 工具库
-│   ├── package.json
-│   └── tsconfig.json
-├── package.json           # 根 package.json（同时启动前后端）
-└── pyproject.toml         # Python 依赖配置
-```
+
+备注：
+
+- 如果 LangSmith tracing 被打开但 key 是占位值，`src/config.py` 会自动关闭 tracing，避免本地测试时产生噪音报错。
+- 当前项目切换工具会把 `CURRENT_PROJECT_ID` 写入 `.env.local`，避免和 `.env` 的团队默认值混用。
 
 ## 安装
 
-### 1. 安装 Python 依赖
+### 1. Python 依赖
+
+推荐使用 `uv`：
 
 ```bash
-# 使用 uv（推荐）
 uv sync
+```
 
-# 或使用 pip
+也可以使用 `pip`：
+
+```bash
 pip install -e .
 ```
 
-### 2. 安装 Node.js 依赖
+### 2. 前端依赖
+
+根目录：
 
 ```bash
-# 安装前端依赖
+npm install
+```
+
+如果只想单独处理前端，也可以：
+
+```bash
 cd frontend
 npm install
-
-# 安装根目录依赖（用于同时启动前后端）
-cd ..
-npm install
 ```
 
-## 配置
+## 启动方式
 
-### 1. 创建环境变量文件
-
-```bash
-cp .env.example .env
-```
-
-也可以使用 `.env.local` 存放本机敏感配置（推荐，不会被 git 跟踪）：
-
-```bash
-cp .env.local.example .env.local
-```
-
-### 2. 填写必要的环境变量
-
-```bash
-# OpenAI 配置
-OPENAI_API_KEY=your-openai-api-key
-OPENAI_BASE_URL=https://api.openai.com/v1  # 可选
-# 示例模型：gpt-5.2（若你的 provider 支持）、gpt-4o 等
-OPENAI_MODEL=gpt-5.2
-
-# NocoBase 配置
-NOCOBASE_BASE_URL=http://localhost:13000/api
-NOCOBASE_TOKEN=your-nocobase-token
-
-# Agent 端口
-LANGGRAPH_PORT=8123
-```
-
-## 运行
-
-### 方式一：同时启动前后端（推荐）
+### 1. 一键同时启动前后端
 
 ```bash
 npm run dev
 ```
 
-这会同时启动：
-- FastAPI 后端（端口 8123）
-- Next.js 前端（端口 3000）
+会同时启动：
 
-### 方式二：分别启动
+- FastAPI agent：`http://localhost:8123`
+- Next.js 前端：`http://localhost:3000`
+
+### 2. 只启动后端 API
 
 ```bash
-# 终端 1：启动后端
 npm run dev:agent
-# 或
+```
+
+或：
+
+```bash
 uv run python -m src.api
-
-# 终端 2：启动前端
-npm run dev:ui
-# 或
-cd frontend && npm run dev
 ```
 
-### 方式三：命令行模式（仅后端）
+### 3. 运行 CLI
 
 ```bash
-python -m src.main
+uv run python -m src.main
 ```
 
-如果你需要在 CLI 中看到 tool_calls / tool_result（用于排查“是否调用了 manager、是否按需加载 skill 文档”等），可以设置：
+如果要观察工具调用过程：
 
 ```bash
-GRAPH_CLI_DEBUG_TOOLS=1
+GRAPH_CLI_DEBUG_TOOLS=1 uv run python -m src.main
 ```
 
-### 方式四：MCP + SKILL（推荐用于“封装工具/服务/提示词”）
-
-此仓库现在可以以 MCP stdio server 的形式对外暴露既有 graph 工具与服务，同时 coordinator / manager 提示词优先从 `skills/` 加载（skill-first），缺省回退到 `src/graph/prompt_templates`，保持现有逻辑不变。
-
-启动 MCP server：
+### 4. 运行 MCP Server
 
 ```bash
-# Bash
 ./run-mcp.sh
+```
 
-# PowerShell
+Windows PowerShell：
+
+```powershell
 .\run-mcp.ps1
 ```
 
-MCP server 提供：
-- `graphChat`：高层入口，运行一次内部 coordinator loop（适合外部编排器一句话调用）
-- 全量 graph tools：原生 snake_case 工具名 + 常用 camelCase/别名（如 `createFlow`、`callDataFlowManager`、`fetchCollections`）
+MCP server 以 stdio 方式工作，终端看起来像“挂起等待”是正常现象。
 
-提示：MCP stdio server 运行时通常不会打印日志，会“卡住”在终端等待客户端通过 stdio 发送请求，这是正常现象。
-你可以用 `uv run python mcp_smoke_test.py` 做一次本地联通性验证。
+## API / CLI / MCP 入口说明
 
-## 访问地址
+### FastAPI
 
-- **前端界面**: http://localhost:3000
-- **后端 API 文档**: http://localhost:8123/docs
-- **CopilotKit 端点**: http://localhost:8123/
+`src/api.py` 会把 graph 暴露为 CopilotKit / AG-UI endpoint：
 
-## 功能特性
+- `/`：LangGraph agent endpoint
+- FastAPI docs：`/docs`
 
-### 🎯 核心功能
+### CLI
 
-1. **项目管理**
-   - 创建、查看、更新、删除项目
-   - 获取当前项目信息
+`src/main.py` 提供交互式对话循环，适合本地验证：
 
-2. **记录管理**
-   - 数据记录的增删改查
-   - 批量操作支持
+- 查看 tool calls / tool results
+- 复现 manager 路由问题
+- 检查多轮上下文与项目切换行为
 
-3. **待办事项**
-   - 添加、完成、删除待办事项
-   - 优先级和状态管理
+### MCP
 
-4. **数据结构管理**
-   - Collection 和 Field 管理
-   - 数据模型定义
+`src/graph/mcp/server.py` 与 `src/graph/mcp/registry.py` 提供：
 
-5. **流程管理**
-   - 创建和执行工作流
-   - 节点管理
+- `graphChat`
+- 全量 graph tools
+- graph service catalog
+- graph service operation 调用
 
-6. **页面管理**
-   - 创建和管理应用页面
+并自动注册：
 
-### 🤖 AI 能力
+- native 名称
+- snake_case 镜像
+- camelCase 镜像
+- 部分历史兼容别名，如 `fetchCollections`
 
-- **自然语言交互**: 通过聊天界面操作所有功能
-- **智能路由**: 自动识别用户意图并调用相应工具
-- **上下文理解**: 保持对话上下文，支持多轮对话
-- **工具组合**: 智能组合多个工具完成复杂任务
+## Graph 运行方式
 
-### 🎨 前端特性
-
-- **CopilotSidebar**: 内置聊天侧边栏
-- **共享状态**: 前后端状态实时同步
-- **动态主题**: AI 可以动态改变界面主题色
-- **响应式设计**: 支持各种屏幕尺寸
-
-## 开发
-
-### 运行测试
-
-```bash
-pytest
-```
-
-### 代码检查
-
-```bash
-# Python
-ruff check .
-
-# TypeScript
-cd frontend && npm run lint
-```
-
-### 构建生产版本
-
-```bash
-npm run build
-```
-
-## Graph 结构
+主图定义在 `src/graph/chat_graph.py`：
 
 ```mermaid
 graph TD
     START --> coordinator_node
-    coordinator_node -->|tool calls| tool_node
-    coordinator_node -->|end| END
+    coordinator_node -->|backend tool calls| tool_node
+    coordinator_node -->|no backend tool calls| END
     tool_node --> coordinator_node
 ```
 
-- **coordinator_node**: 协调器节点，负责理解用户意图并调用工具
-- **tool_node**: 工具节点，执行具体的工具调用
+核心机制：
 
-## API 端点
+- `coordinator_node` 负责理解请求、决定是否走 manager、是否直接调工具
+- `tool_execution_node` 统一执行 backend tools
+- 工具结果会被转成 `ToolMessage` 回灌到下一轮推理
+- 项目切换成功后，graph context 会自动更新 `project_id`
+- frontend tools 与 backend tools 会分流处理
 
-### CopilotKit 端点（前端使用）
+## Skill-first 设计
 
-- `POST /`: CopilotKit 运行时端点
-- `POST /events`: 事件流端点
-- `POST /messages`: 消息端点
+`skills/` 是这个仓库的重点演进方向，不再依赖单一超长 prompt。
 
-### 传统 API 端点
+当前主要技能：
 
-- `POST /invoke`: 直接调用 agent（保留用于测试）
+- `skills/custom/graph-coordinator/`
+- `skills/custom/graph-data-structure/`
+- `skills/custom/graph-data-flow/`
+- `skills/custom/graph-data-page/`
+- `skills/custom/graph-product-design/`
+- `skills/custom/graph-simple-response/`
 
-## 环境变量说明
+设计原则：
 
-| 变量名 | 说明 | 默认值 |
-|--------|------|--------|
-| OPENAI_API_KEY | OpenAI API 密钥 | 必填 |
-| OPENAI_BASE_URL | OpenAI API 地址 | https://api.openai.com/v1 |
-| OPENAI_MODEL | 使用的模型 | gpt-5.2 |
-| OPENAI_TEMPERATURE | 温度参数 | 0 |
-| OPENAI_USE_RESPONSES_API | 是否使用 Responses API（部分 provider 必需，例如 codexzh） | 空（不启用） |
-| NOCOBASE_BASE_URL | NocoBase API 地址 | http://localhost:13000/api |
-| NOCOBASE_TOKEN | NocoBase 认证令牌 | 可选 |
-| LANGGRAPH_PORT | 后端服务端口 | 8123 |
-| AGENT_URL | 前端连接的后端地址 | http://localhost:8123 |
+- system prompt 保持薄
+- 详细规范按需加载
+- skill 文档与运行时 tool 名保持一致
+- 通过测试约束 skill-first 行为不漂移
 
-## 故障排除
+## 测试
 
-### Agent 连接问题
+测试覆盖集中在：
 
-如果看到 "I'm having trouble connecting to my tools"：
+- manager 边界与路由
+- skill-first 加载行为
+- MCP registry 别名与调用路径
+- NocoBase endpoint 对齐
+- flow 节点规范化与执行错误处理
+- project / page / field / tool utils 等基础行为
 
-1. 确认后端服务正在运行（端口 8123）
-2. 检查 OPENAI_API_KEY 是否正确设置
-3. 查看后端日志是否有错误
-
-### 前端无法连接后端
-
-1. 确认 `frontend/.env.local` 中的 `AGENT_URL` 正确
-2. 检查端口 8123 是否被占用
-3. 确认防火墙设置
-
-### Python 依赖问题
+常用命令：
 
 ```bash
-cd agent
-uv lock && uv sync
+# 全量测试
+.venv-linux/bin/python -m pytest -q
+
+# 或当前环境
+pytest
 ```
 
-## 文档
+部分针对性命令：
 
-- [LangGraph 文档](https://langchain-ai.github.io/langgraph/)
-- [CopilotKit 文档](https://docs.copilotkit.ai)
-- [Next.js 文档](https://nextjs.org/docs)
-- [FastAPI 文档](https://fastapi.tiangolo.com/)
+```bash
+.venv-linux/bin/python -m pytest -q tests/test_flow_execution_endpoints.py
+.venv-linux/bin/python -m pytest -q tests/test_project_tools.py
+.venv-linux/bin/python -m pytest -q tests/test_mcp_registry_aliases.py
+```
 
-## License
+## 常用脚本
 
-MIT
+```bash
+npm run dev        # 同时启动前后端
+npm run dev:agent  # 启动后端
+npm run dev:ui     # 启动前端
+npm run build      # 构建前端
+npm run lint       # 前端 lint
+uv run python -m src.main      # CLI
+uv run python -m src.api       # API
+uv run python -m src.graph.mcp # MCP server
+```
+
+## 已知实现约束
+
+- `collection` 类型 workflow 不能通过 `executeFlow` 直接手动触发，应通过真实记录变更触发
+- 某些 workflow 在首次执行后会进入 revision lock，更新配置时需要新 revision
+- MCP 共享工具注册表会拦截必须经 manager 调用的工具，避免直接越级执行
+- 仓库目前存在较多进行中的改动，提交前建议按功能分批整理
+
+## 推荐提交流程
+
+当前仓库改动较多，建议不要直接把全部工作区一次性提交。
+
+推荐做法：
+
+1. 先按主题拆分提交，例如：`README / docs`、`flow fixes`、`env cleanup`、`skills`
+2. 先检查变更范围：
+   ```bash
+   git status
+   git diff -- README.md src/graph/tools/project_tools.py src/graph/tools/flow_tools.py src/graph/utils/tool_utils.py tests/test_project_tools.py tests/test_flow_execution_endpoints.py tests/test_tool_utils_http_error.py
+   ```
+3. 确认后再分批暂存：
+   ```bash
+   git add README.md src/graph/tools/project_tools.py src/graph/tools/flow_tools.py src/graph/utils/tool_utils.py tests/test_project_tools.py tests/test_flow_execution_endpoints.py tests/test_tool_utils_http_error.py
+   ```
+4. 提交示例：
+   ```bash
+   git commit -m "docs: refresh README and clarify flow/env behavior"
+   ```
+
+## 许可证
+
+仓库中目前未看到明确 license 文件；如果准备对外分发，建议补充 `LICENSE`。
