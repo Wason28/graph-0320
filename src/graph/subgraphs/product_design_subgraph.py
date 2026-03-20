@@ -114,7 +114,7 @@ async def product_design_node(state: ProductDesignSubgraphState) -> Dict[str, An
         }
     }
 
-def should_continue(state: ProductDesignSubgraphState) -> str:
+async def should_continue(state: ProductDesignSubgraphState) -> str:
     last_message = state["messages"][-1]
     if isinstance(last_message, AIMessage) and last_message.tool_calls:
         return "tool_node"

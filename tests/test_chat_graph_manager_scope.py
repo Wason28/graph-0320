@@ -107,3 +107,4 @@ async def test_tool_execution_updates_context_after_set_current_project():
     assert result["context"]["project_id"] == "crm_system"
     assert result["projectSelectionPending"] is False
     assert result["pendingProjectSuggestions"] == []
+    assert result["pendingProjectSelectionSource"] is None

@@ -16,7 +16,7 @@ class SequentialThinkingSchema(BaseModel):
     branchId: Optional[str] = Field(None, description="Branch identifier")
 
 @tool(args_schema=SequentialThinkingSchema)
-def sequential_thinking(thought: str, thoughtNumber: int, totalThoughts: int, nextThoughtNeeded: bool, config: RunnableConfig, isRevision: Optional[bool] = None, revisesThought: Optional[int] = None, branchFromThought: Optional[int] = None, branchId: Optional[str] = None) -> str:
+async def sequential_thinking(thought: str, thoughtNumber: int, totalThoughts: int, nextThoughtNeeded: bool, config: RunnableConfig, isRevision: Optional[bool] = None, revisesThought: Optional[int] = None, branchFromThought: Optional[int] = None, branchId: Optional[str] = None) -> str:
     """Sequential thinking tool for structured multi-step problem solving."""
     args = {
         "thought": thought,

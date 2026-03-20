@@ -3,12 +3,40 @@
 This file contains repo-oriented `pageSchema.properties` starter patterns that can be used directly with `createPage`.
 
 Important note:
-- `createPage` in this repo wraps `pageSchema.properties` inside an auto-generated `Page -> Grid` shell
-- so the payload here should describe inner `properties`, not the whole page schema root
-- the created route also receives a generated `schemaUid`
-- the created route also includes one hidden `tabs` child route and a generated `tabSchemaName`, following NocoBase's page menu implementation
+- `createPage` in this repo can work in two modes:
+  - simplified mode: it wraps `pageSchema.properties` inside an auto-generated `Page -> Grid` shell
+  - full-schema mode: if you pass a full `Page` root schema, the service reuses that page UID and derives route tabs from the schema
+- so the payloads here focus on simplified seeding unless noted otherwise
 - nested `x-uid` placeholders in seeded blocks are regenerated automatically at create time
 - builder-only keys such as `x-toolbar`, `x-settings`, `x-initializer`, and `x-async` are stripped during create-time seeding
+- for "完整可用页面"/management/list/form/details requests, these shell templates are only a starting point; do not stop here if the page still lacks real business blocks
+- for management/CRUD pages, prefer `createPage.values.officialTemplate` first; use these `pageSchema.properties` starters only when the target page is not already covered by runtime official templates
+
+## Prefer Official Templates First
+
+Before reaching for the shell patterns below, check whether the page should be created through `officialTemplate`.
+
+Current runtime-supported official templates:
+- `basic_crud`
+- `table_list`
+- `filter_form`
+- `create_form`
+- `details_with_pagination`
+
+Context-bound template, not for top-level standalone pages:
+- `details`
+- `edit_form`
+
+Strong default:
+- if the user asks for a "完整可用页面", management page, CRUD page, list page with filters/actions, or a standard admin page, prefer `officialTemplate: { name: "basic_crud", ... }`
+- in current runtime, `basic_crud` already seeds:
+  - a filter form block
+  - generated filter fields
+  - filter/reset actions
+  - a table block
+  - top create action
+  - row view/edit/delete actions
+  - popup create/edit/details blocks with generated fields
 
 ## Template 1: Empty Starter Grid
 
@@ -172,18 +200,47 @@ Representative shape from NocoBase UI schema docs:
 {
   orders_table_block: {
     type: "void",
-    title: "Orders",
-    "x-decorator": "CardItem",
-    "x-toolbar": "BlockSchemaToolbar",
-    "x-settings": "blockSettings:table",
-    "x-component": "TableV2",
-    "x-uid": "orders_table_block_uid"
+    "x-decorator": "TableBlockProvider",
+    "x-decorator-props": {
+      collection: "orders",
+      resource: "orders",
+      action: "list",
+      params: { pageSize: 20 },
+      rowKey: "id",
+      showIndex: true,
+      dragSort: false,
+      disableTemplate: false
+    },
+    "x-component": "CardItem",
+    properties: {
+      actions: {
+        type: "void",
+        "x-component": "ActionBar"
+      },
+      table: {
+        type: "array",
+        "x-component": "TableV2",
+        "x-component-props": {
+          rowKey: "id",
+          useProps: "{{ useTableBlockProps }}"
+        },
+        properties: {
+          status: {
+            type: "void",
+            title: "Status",
+            "x-component": "CollectionField",
+            "x-collection-field": "orders.status"
+          }
+        }
+      }
+    }
   }
 }
 ```
 
 Note:
-- a realistic NocoBase-style table page usually also needs an `ActionBar`
+- this is the minimum renderable direction; provider/decorator placement matters
+- do not replace this with made-up components such as `CollectionTable`
 - for filter-heavy CRUD pages, pair the table structure with a filter form block
 
 ## UI Schema Fragment: Details-Oriented Block
@@ -257,3 +314,4 @@ Poor fit:
 - If the user needs a page to exist right away, create a route using one of the route-shell templates
 - If the user needs a fully functional CRUD/details/form experience, continue by patching the schema with the relevant UI schema fragment pattern
 - Never claim a full CRUD page is complete if only the route shell has been created
+- When checking the result of a newly created page, read it back with `getUiSchema(include_async_node=true)` so tab content is included

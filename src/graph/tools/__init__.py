@@ -5,7 +5,17 @@ from .sequential_thinking_tools import sequential_thinking
 from .collection_tools import list_collections, fetch_collection_data, create_collection, update_collection, delete_collection
 from .field_tools import list_fields, get_field, create_field, update_field, delete_field
 from .flow_tools import create_flow, update_flow, get_flow, create_node, update_node, delete_node, execute_flow, get_flow_executions, list_flows, delete_flow
-from .page_tools import list_pages, get_page, create_page, update_page, delete_page, get_ui_schema, update_ui_schema
+from .page_tools import (
+    list_pages,
+    get_page,
+    create_page,
+    update_page,
+    delete_page,
+    get_ui_schema,
+    get_ui_schema_properties,
+    update_ui_schema,
+    insert_ui_schema_adjacent,
+)
 from .skill_doc_tools import read_graph_data_flow_doc, read_graph_data_structure_doc, read_graph_data_page_doc
 
 
@@ -61,7 +71,9 @@ def get_all_tools():
         update_page,
         delete_page,
         get_ui_schema,
+        get_ui_schema_properties,
         update_ui_schema,
+        insert_ui_schema_adjacent,
         call_product_design_manager,
         call_data_structure_manager,
         call_data_flow_manager,

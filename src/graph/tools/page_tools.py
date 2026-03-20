@@ -24,10 +24,24 @@ class DeleteRouteSchema(BaseModel):
 
 class GetUiSchemaSchema(BaseModel):
     schema_uid: str = Field(description="UI Schema UID")
+    include_async_node: bool = Field(default=False, description="Whether to include async child nodes")
+
+class GetUiSchemaPropertiesSchema(BaseModel):
+    schema_uid: str = Field(description="UI Schema UID")
 
 class UpdateUiSchemaSchema(BaseModel):
     schema_uid: str = Field(description="UI Schema UID")
     schema_payload: Dict[str, Any] = Field(alias="schema", description="UI Schema content")
+    model_config = ConfigDict(populate_by_name=True)
+
+class InsertUiSchemaAdjacentSchema(BaseModel):
+    schema_uid: str = Field(description="Target UI Schema UID")
+    schema_payload: Dict[str, Any] = Field(alias="schema", description="Schema node to insert")
+    position: str = Field(
+        default="beforeEnd",
+        description="Insertion position: beforeBegin, afterBegin, beforeEnd, afterEnd",
+    )
+    wrap: Optional[Dict[str, Any]] = Field(default=None, description="Optional wrap schema")
     model_config = ConfigDict(populate_by_name=True)
 
 @tool("listPages", args_schema=ListRoutesSchema)
@@ -48,7 +62,7 @@ async def list_pages(config: RunnableConfig) -> str:
 
 @tool("getPage", args_schema=GetRouteSchema)
 async def get_page(route_id: Union[str, int], config: RunnableConfig) -> str:
-    """Get a specific route by ID."""
+    """Get a specific route by ID using accessible-first route reads."""
     log_tool_call("getPage", {"route_id": route_id})
     try:
         token = get_token_from_config(config)
@@ -72,6 +86,18 @@ async def create_page(values: Dict[str, Any], config: RunnableConfig) -> str:
     - parentId: Optional parent group ID
     - icon: Optional icon name
     - hideInMenu: Whether to hide in menu (default: false)
+    - officialTemplate: Optional official NocoBase page template descriptor. Prefer this over ad-hoc schema generation for business pages.
+      Example:
+      {
+        "name": "basic_crud",
+        "collectionName": "orders",
+        "dataSource": "main",
+        "fields": [{"name": "order_no", "title": "Order No"}, {"name": "status", "title": "Status"}]
+      }
+      Supported standalone page names in current runtime: basic_crud, table_list, filter_form, create_form, details_with_pagination
+      details and edit_form are not stable standalone page templates in this repo.
+      Auto-seeded fields are currently limited to scalar/non-association fields for stable rendering.
+      Prefer basic_crud for a directly usable management page.
     - pageSchema: Optional page content schema with "properties" field
     
     For group type:
@@ -142,20 +168,36 @@ async def delete_page(route_id: Union[str, int], config: RunnableConfig) -> str:
         return handle_tool_error(e, "deletePage")
 
 @tool("getUiSchema", args_schema=GetUiSchemaSchema)
-async def get_ui_schema(schema_uid: str, config: RunnableConfig) -> str:
+async def get_ui_schema(schema_uid: str, config: RunnableConfig, include_async_node: bool = False) -> str:
     """Get UI Schema by UID."""
-    log_tool_call("getUiSchema", {"schema_uid": schema_uid})
+    log_tool_call("getUiSchema", {"schema_uid": schema_uid, "include_async_node": include_async_node})
     try:
         token = get_token_from_config(config)
         if not token:
             return create_error_response("Token not found", "getUiSchema")
             
         service = PageService(token)
-        result = await service.get_ui_schema(schema_uid)
+        result = await service.get_ui_schema(schema_uid, include_async_node=include_async_node)
         log_tool_result("getUiSchema", result)
         return json.dumps(result)
     except Exception as e:
         return handle_tool_error(e, "getUiSchema")
+
+@tool("getUiSchemaProperties", args_schema=GetUiSchemaPropertiesSchema)
+async def get_ui_schema_properties(schema_uid: str, config: RunnableConfig) -> str:
+    """Get UI Schema properties tree by UID."""
+    log_tool_call("getUiSchemaProperties", {"schema_uid": schema_uid})
+    try:
+        token = get_token_from_config(config)
+        if not token:
+            return create_error_response("Token not found", "getUiSchemaProperties")
+
+        service = PageService(token)
+        result = await service.get_ui_schema_properties(schema_uid)
+        log_tool_result("getUiSchemaProperties", result)
+        return json.dumps(result)
+    except Exception as e:
+        return handle_tool_error(e, "getUiSchemaProperties")
 
 @tool("updateUiSchema", args_schema=UpdateUiSchemaSchema)
 async def update_ui_schema(
@@ -180,3 +222,37 @@ async def update_ui_schema(
         return json.dumps(result)
     except Exception as e:
         return handle_tool_error(e, "updateUiSchema")
+
+@tool("insertUiSchemaAdjacent", args_schema=InsertUiSchemaAdjacentSchema)
+async def insert_ui_schema_adjacent(
+    schema_uid: str,
+    config: RunnableConfig,
+    schema_payload: Optional[Dict[str, Any]] = None,
+    schema: Optional[Dict[str, Any]] = None,
+    position: str = "beforeEnd",
+    wrap: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Insert a UI schema node adjacent to an existing node."""
+    schema_data = schema if schema is not None else schema_payload
+    if not isinstance(schema_data, dict):
+        schema_data = {}
+    log_tool_call(
+        "insertUiSchemaAdjacent",
+        {"schema_uid": schema_uid, "schema": schema_data, "position": position, "wrap": wrap},
+    )
+    try:
+        token = get_token_from_config(config)
+        if not token:
+            return create_error_response("Token not found", "insertUiSchemaAdjacent")
+
+        service = PageService(token)
+        result = await service.insert_ui_schema_adjacent(
+            schema_uid,
+            schema_data,
+            position=position,
+            wrap=wrap,
+        )
+        log_tool_result("insertUiSchemaAdjacent", result)
+        return json.dumps(result)
+    except Exception as e:
+        return handle_tool_error(e, "insertUiSchemaAdjacent")

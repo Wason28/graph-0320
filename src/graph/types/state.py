@@ -18,3 +18,4 @@ class AgentState(CopilotKitState):
     currentNode: Optional[str]
     projectSelectionPending: Optional[bool]
     pendingProjectSuggestions: Optional[List[dict[str, Any]]]
+    pendingProjectSelectionSource: Optional[str]

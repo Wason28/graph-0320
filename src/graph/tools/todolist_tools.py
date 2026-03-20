@@ -54,7 +54,7 @@ def parse_items(items: Any) -> List[Dict]:
     return []
 
 @tool(args_schema=AddTodoSchema)
-def todolist_add(values: Any, config: RunnableConfig) -> str:
+async def todolist_add(values: Any, config: RunnableConfig) -> str:
     """Batch add new tasks to the todo list."""
     log_tool_call("todolistAdd", values)
     try:
@@ -84,7 +84,7 @@ class CompleteTodoSchema(BaseModel):
     callerRole: Literal['coordinator', 'product_design', 'data_structure', 'data_flow', 'data_page'] = Field(description="Caller's role")
 
 @tool(args_schema=CompleteTodoSchema)
-def todolist_complete(itemIds: List[str], callerRole: str, config: RunnableConfig) -> str:
+async def todolist_complete(itemIds: List[str], callerRole: str, config: RunnableConfig) -> str:
     """Batch mark tasks as completed."""
     log_tool_call("todolistComplete", {"itemIds": itemIds, "callerRole": callerRole})
     try:
@@ -108,7 +108,7 @@ class RemoveTodoSchema(BaseModel):
     callerRole: Literal['coordinator', 'product_design', 'data_structure', 'data_flow', 'data_page'] = Field(description="Caller's role")
 
 @tool(args_schema=RemoveTodoSchema)
-def todolist_remove(itemId: str, callerRole: str, config: RunnableConfig) -> str:
+async def todolist_remove(itemId: str, callerRole: str, config: RunnableConfig) -> str:
     """Remove a task from the todo list."""
     log_tool_call("todolistRemove", {"itemId": itemId, "callerRole": callerRole})
     try:
@@ -132,7 +132,7 @@ def todolist_remove(itemId: str, callerRole: str, config: RunnableConfig) -> str
         return handle_tool_error(e, "todolistRemove")
 
 @tool
-def todolist_list(config: RunnableConfig) -> str:
+async def todolist_list(config: RunnableConfig) -> str:
     """Get all todo items for current session."""
     log_tool_call("todolistList", {})
     try:
@@ -153,7 +153,7 @@ class GetByRoleSchema(BaseModel):
     role: Literal['coordinator', 'product_design', 'data_structure', 'data_flow', 'data_page'] = Field(description="Role to filter by")
 
 @tool(args_schema=GetByRoleSchema)
-def todolist_get_by_role(role: str, config: RunnableConfig) -> str:
+async def todolist_get_by_role(role: str, config: RunnableConfig) -> str:
     """Get todo items filtered by role. Returns all tasks assigned to a specific role."""
     log_tool_call("todolistGetByRole", {"role": role})
     try:
@@ -172,7 +172,7 @@ def todolist_get_by_role(role: str, config: RunnableConfig) -> str:
         return handle_tool_error(e, "todolistGetByRole")
 
 @tool
-def todolist_clear(config: RunnableConfig) -> str:
+async def todolist_clear(config: RunnableConfig) -> str:
     """Clear all todo items for current session."""
     log_tool_call("todolistClear", {})
     try:

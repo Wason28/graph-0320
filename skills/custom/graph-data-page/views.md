@@ -66,12 +66,13 @@ Best candidates:
 - simple landing pages
 - lightweight page with one markdown/info block
 - page whose initial inner layout can be seeded from `pageSchema.properties`
+- management/list/form/details pages already covered by `officialTemplate`
 
 ### Usually requires UI schema refinement after route creation
 
 Best candidates:
-- mature CRUD table page
-- form-heavy data entry page
+- non-standard CRUD page with bespoke block composition
+- form-heavy data entry page that goes beyond the official template blocks
 - details + related child list page
 - multi-block dashboard page
 
@@ -86,28 +87,31 @@ For these, the LLM should still be able to create a complete page, but the execu
 ### CRUD page
 
 Recommended execution path:
-1. create a `page` route
-2. seed a shell if needed through `pageSchema.properties`
-3. inspect `schemaUid`
-4. patch in a table-oriented block
-5. add a filter form block if filtering is core to the request
-5. summarize that the page now targets list + row/global action workflows
+1. create a `page` route with `officialTemplate.name = "basic_crud"`
+2. pass the target collection and visible fields
+3. inspect `schemaUid` only if verification or follow-up customization is needed
+4. patch only if the requested business shape is beyond the official CRUD template
+5. summarize the seeded list/filter/action workflows honestly
 
 ### Details page
 
 Recommended execution path:
-1. create a `page` route
-2. inspect `schemaUid`
-3. patch in a details-oriented block
+1. create a `page` route with `officialTemplate.name = "details_with_pagination"`
+2. pass the target collection and visible fields
+3. inspect `schemaUid` if verification or extension is needed
 4. add related child block structure only if the request explicitly needs it
 
 ### Form page
 
 Recommended execution path:
-1. create a `page` route
-2. inspect `schemaUid`
-3. patch in a `FormV2`-oriented block
-4. keep field/action expectations aligned with current schema scope
+1. create a `page` route with `officialTemplate.name = "create_form"`
+2. pass the target collection and visible fields
+3. inspect `schemaUid` if deeper customization is needed
+4. keep field/action expectations aligned with the current runtime-supported form scope
+
+Note:
+- `details` and `edit_form` are record-context UI, not stable top-level standalone page templates in this repo
+- use them inside table row edit actions, details-page actions, or similar current-record containers
 
 ## NocoBase-Derived UI Schema Signals
 
@@ -118,6 +122,14 @@ Useful structural signals from NocoBase docs:
 - filter block: `FilterFormBlockProvider` + `FormV2` + filter actions
 
 Do not treat `TableV2`, `Details`, or `FormV2` as enough by themselves; the surrounding provider/decorator structure matters for a realistic NocoBase-style page.
+
+## Rendering Guard
+
+When generating page schema for real rendering:
+- use `TableBlockProvider` / `FormBlockProvider` / `DetailsBlockProvider` as `x-decorator`, not `x-component`
+- use `CardItem` as the block container component around those providers
+- use `CollectionField` with `x-collection-field`, not ad hoc field props only
+- do not invent names such as `CollectionTable` or `useCreateBlockDecoratorProps`
 
 ## Important Limitation
 

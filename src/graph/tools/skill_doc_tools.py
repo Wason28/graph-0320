@@ -133,30 +133,42 @@ def _read_skill_doc(doc: str, *, allowed_docs: dict[str, str], root: str) -> str
         return f"Error: failed to read doc '{rel}': {e}"
 
 
+def read_graph_data_flow_doc_sync(doc: str) -> str:
+    return _read_skill_doc(doc, allowed_docs=_ALLOWED_DATA_FLOW_DOCS, root=_DATA_FLOW_ROOT)
+
+
+def read_graph_data_structure_doc_sync(doc: str) -> str:
+    return _read_skill_doc(doc, allowed_docs=_ALLOWED_DATA_STRUCTURE_DOCS, root=_DATA_STRUCTURE_ROOT)
+
+
+def read_graph_data_page_doc_sync(doc: str) -> str:
+    return _read_skill_doc(doc, allowed_docs=_ALLOWED_DATA_PAGE_DOCS, root=_DATA_PAGE_ROOT)
+
+
 @tool("readGraphDataFlowDoc", args_schema=ReadGraphDataFlowDocSchema)
-def read_graph_data_flow_doc(doc: str, config: RunnableConfig) -> str:
+async def read_graph_data_flow_doc(doc: str, config: RunnableConfig) -> str:
     """Read a graph-data-flow skill document on-demand.
 
     Use this tool to keep the main dataflow system prompt small and load detailed
     node documentation only when needed.
     """
 
-    return _read_skill_doc(doc, allowed_docs=_ALLOWED_DATA_FLOW_DOCS, root=_DATA_FLOW_ROOT)
+    return read_graph_data_flow_doc_sync(doc)
 
 
 @tool("readGraphDataStructureDoc", args_schema=ReadGraphDataStructureDocSchema)
-def read_graph_data_structure_doc(doc: str, config: RunnableConfig) -> str:
+async def read_graph_data_structure_doc(doc: str, config: RunnableConfig) -> str:
     """Read a graph-data-structure skill document on-demand.
 
     Use this tool to keep the main data-structure system prompt small and load
     detailed collection/field/association references only when needed.
     """
 
-    return _read_skill_doc(doc, allowed_docs=_ALLOWED_DATA_STRUCTURE_DOCS, root=_DATA_STRUCTURE_ROOT)
+    return read_graph_data_structure_doc_sync(doc)
 
 
 @tool("readGraphDataPageDoc", args_schema=ReadGraphDataPageDocSchema)
-def read_graph_data_page_doc(doc: str, config: RunnableConfig) -> str:
+async def read_graph_data_page_doc(doc: str, config: RunnableConfig) -> str:
     """Read a graph-data-page skill document on-demand."""
 
-    return _read_skill_doc(doc, allowed_docs=_ALLOWED_DATA_PAGE_DOCS, root=_DATA_PAGE_ROOT)
+    return read_graph_data_page_doc_sync(doc)

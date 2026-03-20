@@ -167,6 +167,43 @@ async def test_coordinator_does_not_auto_route_vague_data_page_requests():
 
 
 @pytest.mark.asyncio
+async def test_coordinator_does_not_misread_numeric_option_as_project_selection_when_prompt_is_not_project_choice():
+    state = {
+        "messages": [
+            HumanMessage(content="设计页面"),
+            AIMessage(content="我推荐你选 `1`。\n1. 整理菜单/页面清单\n2. 细化首批核心页面结构"),
+            HumanMessage(content="1"),
+        ],
+        "context": {"project_id": "wms_system_v2"},
+        "projectSelectionPending": True,
+        "pendingProjectSuggestions": [
+            {"project_id": "crm_system", "name": "crm_system", "title": "CRM系统"},
+            {"project_id": "erp_system", "name": "erp_system", "title": "ERP系统"},
+        ],
+        "pendingProjectSelectionSource": "可以从这些新项目方向里选一个：\n- `crm_system` - CRM系统\n- `erp_system` - ERP系统",
+    }
+    runtime_config = {
+        "configurable": {"thread_id": "thread-1"},
+        "metadata": {"project_id": "wms_system_v2"},
+    }
+
+    mock_instance = MagicMock()
+    mock_instance.bind_tools.return_value = mock_instance
+    mock_instance.ainvoke = AsyncMock(return_value=AIMessage(content="已按页面方案的第 1 项继续整理页面清单。"))
+
+    with (
+        patch("src.graph.nodes.coordinator.add_todo_items") as mock_add_todo_items,
+        patch("src.graph.nodes.coordinator.ChatOpenAI", return_value=mock_instance) as mock_chat_openai,
+    ):
+        result = await coordinator_node(state, runtime_config)
+
+    mock_add_todo_items.assert_not_called()
+    mock_chat_openai.assert_called_once()
+    assert result["currentNode"] == "coordinator_node"
+    assert result["messages"][0].content == "已按页面方案的第 1 项继续整理页面清单。"
+
+
+@pytest.mark.asyncio
 async def test_coordinator_still_auto_routes_explicit_current_project_data_flow_requests():
     state = {
         "messages": [HumanMessage(content="在当前项目创建数据流程：订单完成后自动扣减库存")],
@@ -346,6 +383,11 @@ async def test_coordinator_marks_project_selection_pending_when_suggesting_new_p
             "title": "OA审批系统",
         },
     ]
+    assert result["pendingProjectSelectionSource"] == (
+        "可以从这些新项目方向里选一个：\n"
+        "- `crm_system` - 客户关系管理系统\n"
+        "- `oa_approval_system` - OA审批系统\n"
+    )
 
 
 @pytest.mark.asyncio
@@ -369,6 +411,7 @@ async def test_coordinator_turns_project_selection_followup_into_create_and_set_
                 "title": "OA审批系统",
             },
         ],
+        "pendingProjectSelectionSource": "可以从这些新项目方向里选一个。",
     }
     runtime_config = {
         "configurable": {"thread_id": "thread-1"},
@@ -390,3 +433,4 @@ async def test_coordinator_turns_project_selection_followup_into_create_and_set_
     assert message.tool_calls[1]["args"]["project_id"] == "crm_system"
     assert result["projectSelectionPending"] is False
     assert result["pendingProjectSuggestions"] == []
+    assert result["pendingProjectSelectionSource"] is None

@@ -357,7 +357,7 @@ class DataPagePromptBuilder(TemplatePromptBuilder):
         skill_content = load_skill("graph-data-page", inline_refs=False)
         if skill_content:
             return skill_content
-        return super().load_template()
+        raise FileNotFoundError("graph-data-page skill is required for data_page prompts")
 
 
 class SimplePromptBuilder(TemplatePromptBuilder):

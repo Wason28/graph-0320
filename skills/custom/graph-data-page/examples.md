@@ -11,7 +11,7 @@ Approach:
 1. check whether the route already exists with `listPages`
 2. create a `page` route titled "Orders"
 3. seed a first version with `pageSchema.properties` if a simple initial layout is enough
-4. if deeper CRUD structure is required, inspect `schemaUid` and patch UI schema
+4. verify the route from accessible page data, then inspect `schemaUid` and patch UI schema if deeper CRUD structure is required
 
 ## Example 2: WMS Module Group
 
@@ -71,11 +71,23 @@ If the user asks:
 "Create an inventory management page with list, refresh, and edit capabilities"
 
 The correct strategy is:
-1. create the route with `createPage`
-2. use a shell template only if needed for immediate route creation
-3. fetch `schemaUid`
-4. patch the UI schema toward a table-oriented block structure
-5. explain that CRUD behavior in this repo is completed through schema refinement, not by imaginary high-level tools
+1. prefer `createPage` with `officialTemplate.name = "basic_crud"`
+2. pass the target collection and visible fields
+3. verify the created route and fetch `schemaUid` if deeper checking is needed
+4. patch UI schema only if the official template still misses a task-specific structure
+5. explain what was created and whether any deeper refinement is still blocked or pending
+
+Official renderable table target:
+- `TableBlockProvider` as `x-decorator`
+- `CardItem` as `x-component`
+- `ActionBar` for global actions
+- `TableV2` for rows/columns
+- `CollectionField` with `x-collection-field` for actual fields
+
+Do not generate:
+- `CollectionTable`
+- `useCreateBlockDecoratorProps`
+- provider names in `x-component` position
 
 ## Example 8: Complete Details Page Strategy
 
@@ -83,9 +95,9 @@ If the user asks:
 "Create an order details page"
 
 The correct strategy is:
-1. create the route
-2. fetch current schema
-3. patch a details-oriented block
+1. prefer `createPage` with `officialTemplate.name = "details_with_pagination"`
+2. pass the target collection and visible fields
+3. fetch current schema only when you need to verify or extend the generated details layout
 4. optionally add child/related content if the requirement explicitly mentions it
 
 ## Example 9: Complete Form Page Strategy
@@ -94,7 +106,11 @@ If the user asks:
 "Create a customer entry page"
 
 The correct strategy is:
-1. create the route
-2. fetch current schema
-3. patch a form-oriented block
-4. keep the response honest about whether this is a route shell or a refined data entry page
+1. prefer `createPage` with `officialTemplate.name = "create_form"`
+2. pass the target collection and visible fields
+3. fetch current schema only if you need deeper customization
+4. keep the response honest about whether the official form already covers the requirement or still needs follow-up schema edits
+
+Important:
+- `details` and `edit_form` should not be used as top-level standalone pages in this repo
+- use them only inside record-context containers such as row actions or details-page actions

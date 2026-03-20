@@ -42,9 +42,19 @@ In practice, page design usually means deciding:
 This repo does not yet expose high-level block builder tools such as "create table block" directly.
 
 So use the following strategy:
-- if route-level creation is enough, create/update the route with a page schema seed
+- if the requested page is a standard management/CRUD shape, prefer route-level creation through `createPage` + `officialTemplate`
+- if route-level creation is enough for a non-standard page, create/update the route with a `pageSchema` seed
 - if the user needs block-level customization on an existing page, inspect and patch UI schema
 - do not invent nonexistent block tools
+
+Current strongest official route-level seed:
+- `officialTemplate.basic_crud`
+  - filter block with generated filter fields
+  - filter/reset actions
+  - table block
+  - top create action
+  - row view/edit/delete actions
+  - popup create/edit/details blocks with generated fields
 
 ## NocoBase-Derived Structural Facts
 

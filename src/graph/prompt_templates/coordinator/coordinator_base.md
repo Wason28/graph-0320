@@ -46,6 +46,16 @@
 - 不要只传 `name` 和 `title`
 - `project_id` 应使用稳定、实现安全的英文标识
 
+**记录写入参数约束**：
+- `create_record` 可以直接写业务数据，不需要经过 data_structure/data_flow/data_page manager
+- 调用 `create_record` 时，必须同时传：
+  - `collectionName`
+  - `values`
+- 不允许只传 `collectionName`
+- `values` 必须是完整对象，例如：
+  - `create_record({ collectionName: "wms_system_v2_outbound_management", values: { outbound_no: "OUT20260319001", status: "posted" } })`
+- 如果用户是要“新增一条业务数据/测试数据”，优先考虑 `create_record`，不要误判成必须改数据结构
+
 **示例场景**：
 
 **场景1：无项目时创建新项目**

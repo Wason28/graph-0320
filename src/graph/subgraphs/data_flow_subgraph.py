@@ -12,7 +12,7 @@ from src.config import config
 from ..services.flow_service import FlowService
 from ..tools.flow_tools import create_flow, update_flow, get_flow, list_flows, delete_flow, create_node, update_node, delete_node, execute_flow, get_flow_executions
 from ..tools.sequential_thinking_tools import sequential_thinking
-from ..tools.skill_doc_tools import read_graph_data_flow_doc
+from ..tools.skill_doc_tools import read_graph_data_flow_doc, read_graph_data_flow_doc_sync
 from ..utils.prompt_builder import build_data_flow_prompt
 from ..utils.collection_utils import collection_metas_to_markdown
 from ..utils.tool_utils import get_token_from_config
@@ -189,7 +189,7 @@ def build_preloaded_skill_docs_section(current_todos: List[Dict], additional_con
 
     sections: List[str] = []
     for doc in docs:
-        content = read_graph_data_flow_doc.invoke({"doc": doc})
+        content = read_graph_data_flow_doc_sync(doc)
         if isinstance(content, str) and content and not content.startswith("Error:"):
             sections.append(f"### {doc}\n{content}")
 
@@ -652,7 +652,7 @@ async def data_flow_node(state: DataFlowSubgraphState) -> Dict[str, Any]:
         }
     }
 
-def should_continue(state: DataFlowSubgraphState) -> str:
+async def should_continue(state: DataFlowSubgraphState) -> str:
     last_message = state["messages"][-1]
     if isinstance(last_message, AIMessage) and last_message.tool_calls:
         return "tool_node"

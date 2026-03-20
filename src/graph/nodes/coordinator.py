@@ -276,16 +276,18 @@ def _message_has_project_selection_context(message) -> bool:
         [
             "创建新项目",
             "新项目",
-            "建议",
-            "推荐",
+            "新项目方向",
+            "项目方向",
+            "项目列表",
+            "选择项目",
+            "选项目",
+            "项目候选",
             "project",
             "crm",
             "oa",
             "物业",
             "物流",
             "培训",
-            "如果你愿意",
-            "我可以下一步直接帮你",
             "选一个",
             "切换到对应项目",
         ],
@@ -297,6 +299,12 @@ def _normalize_selection_text(text: str) -> str:
     normalized = re.sub(r"[`'\"“”‘’，。！？!?,.;；:：\-\s]+", "", normalized)
     normalized = re.sub(r"^(那就|就|我选|选|用|要|那|还是|然后)", "", normalized)
     normalized = re.sub(r"(吧|呀|啊|呢)$", "", normalized)
+    return normalized
+
+
+def _normalize_message_signature(text: str) -> str:
+    normalized = (text or "").strip().lower()
+    normalized = re.sub(r"\s+", " ", normalized)
     return normalized
 
 
@@ -392,17 +400,57 @@ def _looks_like_short_followup_selection(text: str) -> bool:
     return True
 
 
-def _is_project_selection_followup(messages, latest_text: str, pending: bool = False) -> bool:
-    if pending and _looks_like_short_followup_selection(latest_text):
+def _latest_assistant_message(messages):
+    if not messages:
+        return None
+    for message in reversed(messages[:-1]):
+        if isinstance(message, AIMessage):
+            return message
+    return None
+
+
+def _is_immediate_project_selection_prompt(
+    messages,
+    suggestions: list[dict] | None = None,
+    source_text: str | None = None,
+) -> bool:
+    latest_assistant = _latest_assistant_message(messages)
+    if latest_assistant is None:
+        return False
+
+    if latest_assistant.tool_calls:
+        return False
+
+    assistant_text = _message_content_to_text(latest_assistant)
+    if source_text and _normalize_message_signature(assistant_text) != _normalize_message_signature(source_text):
+        return False
+
+    if not _message_has_project_selection_context(latest_assistant):
+        return False
+
+    if suggestions is None:
+        suggestions = _extract_project_suggestions_from_text(assistant_text)
+
+    return bool(suggestions)
+
+
+def _is_project_selection_followup(
+    messages,
+    latest_text: str,
+    pending: bool = False,
+    suggestions: list[dict] | None = None,
+    source_text: str | None = None,
+) -> bool:
+    if (
+        pending
+        and _looks_like_short_followup_selection(latest_text)
+        and _is_immediate_project_selection_prompt(messages, suggestions, source_text)
+    ):
         return True
     if not _looks_like_short_followup_selection(latest_text):
         return False
 
-    recent_messages = messages[:-1] if messages else []
-    for message in reversed(recent_messages[-6:]):
-        if _message_has_project_selection_context(message):
-            return True
-    return False
+    return _is_immediate_project_selection_prompt(messages, suggestions, source_text)
 
 def clean_messages(messages):
     def normalize_message(msg):
@@ -496,6 +544,7 @@ async def coordinator_node(state: AgentState, config: RunnableConfig) -> dict:
             latest_text = last_msg.content or ""
             project_selection_pending = bool(state.get("projectSelectionPending"))
             pending_project_suggestions = state.get("pendingProjectSuggestions") or []
+            pending_project_selection_source = state.get("pendingProjectSelectionSource")
             project_id = None
             ctx = state.get("context", {}) or {}
             if isinstance(ctx, dict):
@@ -514,6 +563,8 @@ async def coordinator_node(state: AgentState, config: RunnableConfig) -> dict:
                 messages,
                 latest_text,
                 pending=project_selection_pending,
+                suggestions=pending_project_suggestions,
+                source_text=pending_project_selection_source,
             )
             if project_selection_followup:
                 matched_project = _match_pending_project_selection(
@@ -555,6 +606,7 @@ async def coordinator_node(state: AgentState, config: RunnableConfig) -> dict:
                         "currentNode": "coordinator_node",
                         "projectSelectionPending": False,
                         "pendingProjectSuggestions": [],
+                        "pendingProjectSelectionSource": None,
                     }
             if (
                 not _is_project_lookup_or_switch_request(latest_text)
@@ -598,6 +650,7 @@ async def coordinator_node(state: AgentState, config: RunnableConfig) -> dict:
                         "currentNode": "coordinator_node",
                         "projectSelectionPending": False,
                         "pendingProjectSuggestions": [],
+                        "pendingProjectSelectionSource": None,
                     }
     except Exception:
         # Auto-routing is best-effort; never break core coordinator behavior.
@@ -642,16 +695,22 @@ async def coordinator_node(state: AgentState, config: RunnableConfig) -> dict:
 
     project_selection_pending = False
     pending_project_suggestions: list[dict] = []
+    pending_project_selection_source: str | None = None
     if isinstance(response, AIMessage) and not response.tool_calls:
         project_selection_pending = _message_has_project_selection_context(response)
         if project_selection_pending:
             pending_project_suggestions = _extract_project_suggestions_from_text(
                 _message_content_to_text(response)
             )
+            if pending_project_suggestions:
+                pending_project_selection_source = _message_content_to_text(response)
+            else:
+                project_selection_pending = False
 
     return {
         "messages": [response],
         "currentNode": "coordinator_node",
         "projectSelectionPending": project_selection_pending,
         "pendingProjectSuggestions": pending_project_suggestions,
+        "pendingProjectSelectionSource": pending_project_selection_source,
     }

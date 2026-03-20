@@ -10,16 +10,30 @@ import operator
 
 from src.config import config
 from ..services.page_service import PageService
-from ..tools.page_tools import list_pages, get_page, create_page, update_page, delete_page, get_ui_schema, update_ui_schema
+from ..tools.page_tools import (
+    list_pages,
+    get_page,
+    create_page,
+    update_page,
+    delete_page,
+    get_ui_schema,
+    get_ui_schema_properties,
+    update_ui_schema,
+    insert_ui_schema_adjacent,
+)
 from ..tools.collection_tools import fetch_collection_data
 from ..tools.sequential_thinking_tools import sequential_thinking
-from ..tools.skill_doc_tools import read_graph_data_page_doc
+from ..tools.skill_doc_tools import read_graph_data_page_doc, read_graph_data_page_doc_sync
 from ..utils.prompt_builder import build_data_page_prompt
 from ..utils.collection_utils import collection_metas_to_markdown
 from ..utils.tool_utils import get_token_from_config
 from ..utils.model_retry import ainvoke_with_retry
 from ..utils.additional_context import get_parent_task_content, get_previous_results
 from ..utils.skill_doc_context import build_loaded_skill_docs_section
+from ..utils.nocobase_page_official import (
+    build_official_page_guardrails_markdown,
+    collect_page_schema_unknown_values,
+)
 
 RECURSION_LIMIT = 1000
 
@@ -51,7 +65,9 @@ tools = [
     update_page,
     delete_page,
     get_ui_schema,
+    get_ui_schema_properties,
     update_ui_schema,
+    insert_ui_schema_adjacent,
     fetch_collection_data
 ]
 
@@ -66,6 +82,8 @@ MUTATION_TOOL_NAMES = {
     "delete_page",
     "updateUiSchema",
     "update_ui_schema",
+    "insertUiSchemaAdjacent",
+    "insert_ui_schema_adjacent",
 }
 
 VERIFICATION_TOOL_NAMES = {
@@ -73,8 +91,38 @@ VERIFICATION_TOOL_NAMES = {
     "get_page",
     "getUiSchema",
     "get_ui_schema",
+    "getUiSchemaProperties",
+    "get_ui_schema_properties",
     "listPages",
     "list_pages",
+}
+
+DATA_PAGE_COMPONENT_HINTS = {
+    "TableV2",
+    "FormV2",
+    "Details",
+    "ActionBar",
+    "TableBlockProvider",
+    "FormBlockProvider",
+    "DetailsBlockProvider",
+    "ListBlockProvider",
+    "FilterFormBlockProvider",
+    "GridCard",
+    "Kanban",
+    "Calendar",
+}
+
+BLOCK_PROVIDER_DECORATORS = {
+    "DataBlockProvider",
+    "TableBlockProvider",
+    "FormBlockProvider",
+    "DetailsBlockProvider",
+    "FilterFormBlockProvider",
+    "ListBlockProvider",
+}
+
+FORBIDDEN_COMPONENT_NAMES = {
+    "CollectionTable",
 }
 
 def get_model():
@@ -181,7 +229,7 @@ def build_preloaded_skill_docs_section(current_todos: List[Dict], additional_con
 
     sections: List[str] = []
     for doc in docs:
-        content = read_graph_data_page_doc.invoke({"doc": doc})
+        content = read_graph_data_page_doc_sync(doc)
         if isinstance(content, str) and content and not content.startswith("Error:"):
             sections.append(f"### {doc}\n{content}")
 
@@ -198,13 +246,23 @@ def build_data_page_system_prompt(context: Dict[str, Any], preloaded_skill_docs:
 ## Data Page Execution Guardrails
 
 - "完整可用页面" means a route plus a usable business-facing page structure, not just a menu entry or markdown placeholder.
-- For a new page, prefer `createPage` with a meaningful `pageSchema.properties` seed before attempting deep UI schema patching.
+- For a new page, prefer `createPage` with `officialTemplate` for management/CRUD pages; only fall back to raw `pageSchema` when the task truly needs a custom schema shape.
+- Standalone-safe official templates currently supported in runtime code include `basic_crud`, `table_list`, `filter_form`, `create_form`, and `details_with_pagination`.
+- Do not use `officialTemplate.details` or `officialTemplate.edit_form` as top-level page routes; keep them inside verified record-context containers unless live validation says otherwise.
+- `basic_crud` is the strongest default for management pages in this repo: it can already seed a filter block, filter/reset actions, a table block, top create action, row view/edit/delete actions, and popup create/edit/details blocks with real fields.
+- Auto-seeded official template fields are currently restricted to scalar/non-association fields for render stability; do not promise association/form-subtable coverage unless you explicitly verified it.
+- `createPage` accepts either a simplified `pageSchema.properties` seed or a full `Page` root schema. For management/list/form/details pages, prefer a seed that already contains real business blocks, not markdown-only placeholders.
 - Do not create a placeholder intro page and present it as a complete management page.
+- Do not invent block components, decorators, or hook names. In particular, do not use unsupported names such as `CollectionTable` or `useCreateBlockDecoratorProps`.
+- For list/management pages, prefer official NocoBase renderable structure such as `TableBlockProvider -> CardItem -> ActionBar + TableV2`.
+- Treat route verification as accessibility-aware: prefer current accessible routes and do not assume management-only route detail APIs are available.
 - Use `updateUiSchema` only after you know the target `schemaUid` and the task truly requires deeper schema editing.
+- When adding new schema branches or blocks, prefer inspecting with `getUiSchemaProperties` and inserting safely instead of assuming one root patch can create missing child paths.
+- After creating or updating a page route, use `getUiSchema` with `include_async_node=true` whenever you need to verify tab content or seeded blocks.
 - If `getUiSchema` or `updateUiSchema` fails with 403 or 500, do not claim the page is complete; clearly report that schema-level completion was blocked by platform capability or permission limits.
 - If schema patching is blocked, prefer delivering the strongest route-level seeded page you can create through `createPage`.
 """
-    system_prompt = f"{system_prompt}\n{execution_guard}"
+    system_prompt = f"{system_prompt}\n{execution_guard}\n\n{build_official_page_guardrails_markdown()}"
     if preloaded_skill_docs:
         return f"{system_prompt}\n\n{preloaded_skill_docs}"
     return system_prompt
@@ -232,6 +290,19 @@ def _normalize_page_payload(payload: Any) -> Dict[str, Any]:
     if isinstance(payload, dict):
         return payload
     return {}
+
+
+def _normalize_page_records(payload: Any) -> List[Dict[str, Any]]:
+    if isinstance(payload, dict):
+        data = payload.get("data")
+        if isinstance(data, list):
+            return [item for item in data if isinstance(item, dict)]
+        if isinstance(data, dict):
+            return [data]
+        return [payload] if payload else []
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    return []
 
 
 def _extract_page_targets(messages: List[BaseMessage]) -> List[Dict[str, Any]]:
@@ -266,9 +337,25 @@ def _extract_page_targets(messages: List[BaseMessage]) -> List[Dict[str, Any]]:
                     page_key = str(page_id)
                     if page_key not in seen_page_ids:
                         seen_page_ids.add(page_key)
-                        targets.append({"kind": "page", "pageId": page_key})
+                        values = args.get("values") or {}
+                        if not isinstance(values, dict):
+                            values = {}
+                        targets.append(
+                            {
+                                "kind": "page",
+                                "pageId": page_key,
+                                "requestedType": values.get("type"),
+                                "requestedTitle": values.get("title"),
+                                "requestedPageSchema": values.get("pageSchema"),
+                            }
+                        )
 
-            if tool_name in {"updateUiSchema", "update_ui_schema"}:
+            if tool_name in {
+                "updateUiSchema",
+                "update_ui_schema",
+                "insertUiSchemaAdjacent",
+                "insert_ui_schema_adjacent",
+            }:
                 schema_uid = args.get("schema_uid")
                 if isinstance(schema_uid, str) and schema_uid and schema_uid not in seen_schema_uids:
                     seen_schema_uids.add(schema_uid)
@@ -277,8 +364,122 @@ def _extract_page_targets(messages: List[BaseMessage]) -> List[Dict[str, Any]]:
     return targets
 
 
+def _iter_schema_nodes(node: Any):
+    if isinstance(node, dict):
+        yield node
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            for child in properties.values():
+                yield from _iter_schema_nodes(child)
+        items = node.get("items")
+        if isinstance(items, list):
+            for child in items:
+                yield from _iter_schema_nodes(child)
+        elif isinstance(items, dict):
+            yield from _iter_schema_nodes(items)
+
+
+def _page_schema_has_seeded_content(schema_payload: Dict[str, Any]) -> bool:
+    properties = schema_payload.get("properties")
+    if not isinstance(properties, dict) or not properties:
+        return False
+
+    for tab_node in properties.values():
+        if not isinstance(tab_node, dict):
+            continue
+        child_properties = tab_node.get("properties")
+        if isinstance(child_properties, dict) and child_properties:
+            return True
+        items = tab_node.get("items")
+        if isinstance(items, list) and items:
+            return True
+        if isinstance(items, dict):
+            return True
+
+    return False
+
+
+def _page_schema_has_data_components(schema_payload: Dict[str, Any]) -> bool:
+    for node in _iter_schema_nodes(schema_payload):
+        component = node.get("x-component")
+        decorator = node.get("x-decorator")
+        if component in DATA_PAGE_COMPONENT_HINTS or decorator in DATA_PAGE_COMPONENT_HINTS:
+            return True
+    return False
+
+
+def _collect_renderability_errors(schema_payload: Dict[str, Any]) -> List[str]:
+    errors: List[str] = []
+
+    for node in _iter_schema_nodes(schema_payload):
+        component = node.get("x-component")
+        decorator = node.get("x-decorator")
+
+        if component in FORBIDDEN_COMPONENT_NAMES:
+            errors.append(f"unsupported x-component `{component}`")
+
+        if component in BLOCK_PROVIDER_DECORATORS:
+            errors.append(f"`{component}` must be used as x-decorator, not x-component")
+
+        if component == "CollectionField" and not node.get("x-collection-field"):
+            errors.append("CollectionField missing x-collection-field")
+
+        if component == "Grid":
+            child_properties = node.get("properties")
+            if isinstance(child_properties, dict):
+                for child in child_properties.values():
+                    if isinstance(child, dict) and child.get("x-component") != "Grid.Row":
+                        errors.append("Grid pages must wrap blocks with Grid.Row")
+                        break
+
+        if decorator == "TableBlockProvider":
+            if component != "CardItem":
+                errors.append("TableBlockProvider must wrap CardItem")
+            decorator_props = node.get("x-decorator-props")
+            if not isinstance(decorator_props, dict):
+                errors.append("TableBlockProvider missing x-decorator-props")
+            else:
+                if not decorator_props.get("collection"):
+                    errors.append("TableBlockProvider missing collection")
+                if not decorator_props.get("resource"):
+                    errors.append("TableBlockProvider missing resource")
+                if decorator_props.get("action") != "list":
+                    errors.append("TableBlockProvider action must be list for management table pages")
+
+        if component == "TableV2":
+            component_props = node.get("x-component-props")
+            if not isinstance(component_props, dict):
+                errors.append("TableV2 missing x-component-props")
+            else:
+                use_props = component_props.get("useProps")
+                if use_props and use_props != "{{ useTableBlockProps }}":
+                    errors.append(f"unsupported TableV2 useProps `{use_props}`")
+            child_properties = node.get("properties")
+            if isinstance(child_properties, dict):
+                for child in child_properties.values():
+                    if not isinstance(child, dict):
+                        continue
+                    child_component = child.get("x-component")
+                    child_decorator = child.get("x-decorator")
+                    if child_component == "CollectionField":
+                        errors.append("TableV2 fields must be wrapped by TableV2.Column")
+                        break
+                    if child_component != "TableV2.Column" and child_decorator != "TableV2.Column.Decorator":
+                        errors.append("TableV2 contains unsupported child nodes")
+                        break
+
+    errors.extend(collect_page_schema_unknown_values(schema_payload))
+
+    deduped: List[str] = []
+    for error in errors:
+        if error not in deduped:
+            deduped.append(error)
+    return deduped
+
+
 def _evaluate_page_targets(targets: List[Dict[str, Any]], checks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     page_checks = [check for check in checks if check["tool"] in {"getPage", "get_page"}]
+    page_list_checks = [check for check in checks if check["tool"] in {"listPages", "list_pages"}]
     schema_checks = [check for check in checks if check["tool"] in {"getUiSchema", "get_ui_schema"}]
     evaluated: List[Dict[str, Any]] = []
 
@@ -291,13 +492,22 @@ def _evaluate_page_targets(targets: List[Dict[str, Any]], checks: List[Dict[str,
                 or str(check.get("tool_call_id", "")).endswith(f":{page_id}")
             ]
             if not relevant:
-                evaluated.append({**target, "status": "not_verified", "errors": ["missing matching getPage verification"]})
+                for check in page_list_checks:
+                    matching_records = [
+                        record
+                        for record in _normalize_page_records(check["payload"])
+                        if str(record.get("id")) == page_id
+                    ]
+                    if matching_records:
+                        relevant.append({**check, "payload": matching_records[-1]})
+            if not relevant:
+                evaluated.append({**target, "status": "not_verified", "errors": ["missing matching getPage/listPages verification"]})
                 continue
             latest = relevant[-1]
             page_payload = _normalize_page_payload(latest["payload"])
             errors: List[str] = []
             if latest["status"] == "failed":
-                errors.append(f"getPage verification failed: {page_payload.get('error') or 'unknown error'}")
+                errors.append(f"{latest['tool']} verification failed: {page_payload.get('error') or 'unknown error'}")
             if not page_payload.get("id"):
                 errors.append("page missing id")
             if not page_payload.get("type"):
@@ -306,6 +516,39 @@ def _evaluate_page_targets(targets: List[Dict[str, Any]], checks: List[Dict[str,
                 errors.append("page missing title")
             if page_payload.get("type") == "page" and not page_payload.get("schemaUid"):
                 errors.append("page route missing schemaUid")
+            schema_uid = page_payload.get("schemaUid")
+            if page_payload.get("type") == "page" and schema_uid:
+                relevant_schema_checks = [
+                    check
+                    for check in schema_checks
+                    if _normalize_page_payload(check["payload"]).get("x-uid") == schema_uid
+                    or _normalize_page_payload(check["payload"]).get("schemaUid") == schema_uid
+                    or str(check.get("tool_call_id", "")).endswith(f":{schema_uid}")
+                ]
+                if not relevant_schema_checks:
+                    errors.append("missing matching getUiSchema verification")
+                else:
+                    latest_schema = relevant_schema_checks[-1]
+                    schema_payload = _normalize_page_payload(latest_schema["payload"])
+                    if latest_schema["status"] == "failed":
+                        errors.append(
+                            f"getUiSchema verification failed: {schema_payload.get('error') or 'unknown error'}"
+                        )
+                    elif schema_payload.get("x-component") != "Page":
+                        errors.append("page schema root is not Page")
+                    else:
+                        errors.extend(_collect_renderability_errors(schema_payload))
+                        if not _page_schema_has_seeded_content(schema_payload):
+                            errors.append("page schema has no seeded content blocks")
+                        elif not _page_schema_has_data_components(schema_payload):
+                            requested_title = str(target.get("requestedTitle") or page_payload.get("title") or "")
+                            requested_page_schema = target.get("requestedPageSchema")
+                            if requested_page_schema is not None or re.search(
+                                r"(管理|列表|详情|表单|录入|台账|dashboard|crud|manage|list|details|form)",
+                                requested_title,
+                                flags=re.IGNORECASE,
+                            ):
+                                errors.append("page schema has no business data components")
             evaluated.append(
                 {
                     **target,
@@ -367,25 +610,71 @@ async def build_deterministic_verification(
 
     service = PageService(token)
     checks: List[Dict[str, Any]] = []
+    route_index: Dict[str, Dict[str, Any]] = {}
+    needs_page_lookup = any(target["kind"] == "page" for target in targets)
+    if needs_page_lookup:
+        try:
+            routes_payload = await service.list_routes()
+        except Exception as exc:
+            routes_payload = {"error": str(exc)}
+        checks.append(
+            {
+                "tool": "listPages",
+                "tool_call_id": "deterministic:listPages",
+                "status": _check_payload_status(routes_payload),
+                "payload": routes_payload,
+            }
+        )
+        for route in _normalize_page_records(routes_payload):
+            route_id = route.get("id")
+            if route_id is not None:
+                route_index[str(route_id)] = route
+
     for target in targets:
         if target["kind"] == "page":
             page_id = target["pageId"]
-            try:
-                payload = await service.get_route_by_id(page_id)
-            except Exception as exc:
-                payload = {"error": str(exc), "id": page_id}
-            checks.append(
-                {
-                    "tool": "getPage",
-                    "tool_call_id": f"deterministic:getPage:{page_id}",
-                    "status": _check_payload_status(payload),
-                    "payload": payload,
-                }
-            )
+            payload = route_index.get(page_id)
+            if payload is not None:
+                checks.append(
+                    {
+                        "tool": "getPage",
+                        "tool_call_id": f"deterministic:getPage:{page_id}",
+                        "status": _check_payload_status(payload),
+                        "payload": payload,
+                    }
+                )
+            else:
+                try:
+                    payload = await service.get_route_by_id(page_id)
+                except Exception as exc:
+                    payload = {"error": str(exc), "id": page_id}
+                checks.append(
+                    {
+                        "tool": "getPage",
+                        "tool_call_id": f"deterministic:getPage:{page_id}",
+                        "status": _check_payload_status(payload),
+                        "payload": payload,
+                    }
+                )
+            page_payload = _normalize_page_payload(payload)
+            schema_uid = page_payload.get("schemaUid")
+            if page_payload.get("type") == "page" and isinstance(schema_uid, str) and schema_uid:
+                try:
+                    schema_payload = await service.get_ui_schema(schema_uid, include_async_node=True)
+                except Exception as exc:
+                    schema_payload = {"error": str(exc), "x-uid": schema_uid}
+                checks.append(
+                    {
+                        "tool": "getUiSchema",
+                        "tool_call_id": f"deterministic:getUiSchema:{schema_uid}",
+                        "status": _check_payload_status(schema_payload),
+                        "payload": schema_payload,
+                    }
+                )
         else:
             schema_uid = target["schemaUid"]
             try:
-                payload = await service.get_ui_schema(schema_uid)
+                payload = await service.get_ui_schema(schema_uid, include_async_node=True)
             except Exception as exc:
                 payload = {"error": str(exc), "x-uid": schema_uid}
             checks.append(
@@ -495,6 +784,16 @@ def build_verification_followup_message(messages: List[BaseMessage]) -> Optional
         for call in prior_ai_message.tool_calls
         if isinstance(call, dict) and call.get("id") and call.get("name")
     }
+    page_route_tool_call_ids = {
+        call.get("id")
+        for call in prior_ai_message.tool_calls
+        if isinstance(call, dict)
+        and call.get("id")
+        and call.get("name") in {"createPage", "create_page"}
+        and isinstance(call.get("args"), dict)
+        and isinstance(call["args"].get("values"), dict)
+        and call["args"]["values"].get("type", "page") == "page"
+    }
     recent_tool_names = {
         tool_name_by_id.get(message.tool_call_id)
         for message in trailing_tool_messages
@@ -506,14 +805,22 @@ def build_verification_followup_message(messages: List[BaseMessage]) -> Optional
     if recent_tool_names & VERIFICATION_TOOL_NAMES:
         return None
 
-    requires_schema_verification = bool(recent_tool_names & {"updateUiSchema", "update_ui_schema"})
+    requires_schema_verification = bool(
+        recent_tool_names
+        & {
+            "updateUiSchema",
+            "update_ui_schema",
+            "insertUiSchemaAdjacent",
+            "insert_ui_schema_adjacent",
+        }
+    ) or any(message.tool_call_id in page_route_tool_call_ids for message in trailing_tool_messages)
 
     return HumanMessage(
         content=(
             "你刚完成了数据页面变更。现在必须先做执行后校验，再继续总结或结束。"
-            "请优先调用 `getPage` 或 `listPages` 校验刚才创建或更新的路由已经真实生效。"
+            "请优先调用 `listPages` 校验刚才创建或更新的路由已经出现在当前可访问路由中；需要确认单个路由细节时再调用 `getPage`。"
             + (
-                "由于本次包含 UI Schema 修改，你还需要调用 `getUiSchema` 校验 schema 是否已生效。"
+                "如果你刚创建的是页面路由或修改了 UI Schema，你还需要调用 `getUiSchema`，并设置 `include_async_node=true`，校验页面 tab 内的 schema 和内容块是否已生效。"
                 if requires_schema_verification
                 else "只有在你本次明确修改了 UI Schema，或必须核对 schema 分支时，才调用 `getUiSchema`。"
             )
@@ -632,7 +939,7 @@ async def data_page_node(state: DataPageSubgraphState) -> Dict[str, Any]:
         }
     }
 
-def should_continue(state: DataPageSubgraphState) -> str:
+async def should_continue(state: DataPageSubgraphState) -> str:
     last_message = state["messages"][-1]
     if isinstance(last_message, AIMessage) and last_message.tool_calls:
         return "tool_node"

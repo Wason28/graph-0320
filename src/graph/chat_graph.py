@@ -101,6 +101,24 @@ def _extract_pending_project_suggestions_update(tool_calls, tool_messages):
             return []
     return None
 
+
+def _extract_pending_project_selection_source_update(tool_calls, tool_messages):
+    payload_by_id = {
+        msg.tool_call_id: _parse_tool_payload(msg)
+        for msg in tool_messages
+        if isinstance(msg, ToolMessage)
+    }
+    for call in tool_calls:
+        if not isinstance(call, dict):
+            continue
+        tool_name = call.get("name")
+        if tool_name not in {"set_current_project", "create_project"}:
+            continue
+        payload = payload_by_id.get(call.get("id"))
+        if isinstance(payload, dict) and not payload.get("error"):
+            return None
+    return None
+
 async def tool_execution_node(state: AgentState) -> dict:
     last_message = state["messages"][-1]
     
@@ -146,6 +164,12 @@ async def tool_execution_node(state: AgentState) -> dict:
         suggestions_update = _extract_pending_project_suggestions_update(tool_calls, result)
         if suggestions_update is not None:
             updates["pendingProjectSuggestions"] = suggestions_update
+        source_update = _extract_pending_project_selection_source_update(tool_calls, result)
+        if source_update is not None or any(
+            isinstance(call, dict) and call.get("name") in {"set_current_project", "create_project"}
+            for call in tool_calls
+        ):
+            updates["pendingProjectSelectionSource"] = source_update
         return updates
     except Exception as e:
         logger.error(f"Tool execution error: {e}")

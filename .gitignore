@@ -3,6 +3,7 @@ __pycache__/
 .env
 .env.local
 .venv/
+.venv-linux/
 .venv_bak_*/
 *.egg-info/
 dist/

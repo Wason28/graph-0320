@@ -15,6 +15,68 @@ def message_content(message):
     return ""
 
 
+def build_renderable_management_page_schema(schema_uid: str = "schema_10", collection: str = "orders"):
+    return {
+        "x-uid": schema_uid,
+        "x-component": "Page",
+        "properties": {
+            "tab_1": {
+                "x-uid": "tab_1",
+                "x-component": "Grid",
+                "properties": {
+                    "row_1": {
+                        "x-uid": "row_1",
+                        "x-component": "Grid.Row",
+                        "properties": {
+                            "col_1": {
+                                "x-uid": "col_1",
+                                "x-component": "Grid.Col",
+                                "properties": {
+                                    "table_block": {
+                                        "x-uid": "block_1",
+                                        "x-decorator": "TableBlockProvider",
+                                        "x-decorator-props": {
+                                            "collection": collection,
+                                            "resource": collection,
+                                            "action": "list",
+                                        },
+                                        "x-component": "CardItem",
+                                        "properties": {
+                                            "actions": {"x-uid": "actions_1", "x-component": "ActionBar"},
+                                            "table": {
+                                                "x-uid": "table_1",
+                                                "x-component": "TableV2",
+                                                "x-component-props": {
+                                                    "rowKey": "id",
+                                                    "useProps": "{{ useTableBlockProps }}",
+                                                },
+                                                "properties": {
+                                                    "status_col": {
+                                                        "x-uid": "status_col_1",
+                                                        "x-component": "TableV2.Column",
+                                                        "x-decorator": "TableV2.Column.Decorator",
+                                                        "properties": {
+                                                            "status": {
+                                                                "x-uid": "field_1",
+                                                                "x-component": "CollectionField",
+                                                                "x-collection-field": f"{collection}.status",
+                                                            }
+                                                        },
+                                                    }
+                                                },
+                                            },
+                                        },
+                                    }
+                                },
+                            }
+                        },
+                    }
+                },
+            }
+        },
+    }
+
+
 @pytest.mark.asyncio
 async def test_call_data_page_manager_loads_skill_docs_on_demand():
     captured_model_inputs = []
@@ -254,8 +316,16 @@ async def test_call_data_page_manager_runs_deterministic_verification_after_muta
             AsyncMock(return_value={"id": 10, "type": "page", "title": "订单管理页", "schemaUid": "schema_10"}),
         ),
         patch(
-            "src.graph.services.page_service.PageService.get_route_by_id",
-            AsyncMock(return_value={"id": 10, "type": "page", "title": "订单管理页", "schemaUid": "schema_10"}),
+            "src.graph.services.page_service.PageService.list_routes",
+            AsyncMock(return_value=[{"id": 10, "type": "page", "title": "订单管理页", "schemaUid": "schema_10"}]),
+        ),
+        patch(
+            "src.graph.services.page_service.PageService.get_ui_schema",
+            AsyncMock(
+                return_value={
+                    "data": build_renderable_management_page_schema("schema_10"),
+                }
+            ),
         ),
     ):
         raw_response = await call_data_page_manager.ainvoke(

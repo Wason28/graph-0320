@@ -1,3 +1,4 @@
+import json
 import pytest
 
 from src.graph.subgraphs.data_page_subgraph import (
@@ -11,6 +12,68 @@ from src.graph.subgraphs.data_page_subgraph import (
     prepare_input,
 )
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+
+def build_renderable_management_page_schema(schema_uid: str = "schema_10", collection: str = "orders") -> dict:
+    return {
+        "x-uid": schema_uid,
+        "x-component": "Page",
+        "properties": {
+            "tab_1": {
+                "x-uid": "tab_1",
+                "x-component": "Grid",
+                "properties": {
+                    "row_1": {
+                        "x-uid": "row_1",
+                        "x-component": "Grid.Row",
+                        "properties": {
+                            "col_1": {
+                                "x-uid": "col_1",
+                                "x-component": "Grid.Col",
+                                "properties": {
+                                    "table_block": {
+                                        "x-uid": "block_1",
+                                        "x-decorator": "TableBlockProvider",
+                                        "x-decorator-props": {
+                                            "collection": collection,
+                                            "resource": collection,
+                                            "action": "list",
+                                        },
+                                        "x-component": "CardItem",
+                                        "properties": {
+                                            "actions": {"x-uid": "actions_1", "x-component": "ActionBar"},
+                                            "table": {
+                                                "x-uid": "table_1",
+                                                "x-component": "TableV2",
+                                                "x-component-props": {
+                                                    "rowKey": "id",
+                                                    "useProps": "{{ useTableBlockProps }}",
+                                                },
+                                                "properties": {
+                                                    "status_col": {
+                                                        "x-uid": "status_col_1",
+                                                        "x-component": "TableV2.Column",
+                                                        "x-decorator": "TableV2.Column.Decorator",
+                                                        "properties": {
+                                                            "status": {
+                                                                "x-uid": "field_1",
+                                                                "x-component": "CollectionField",
+                                                                "x-collection-field": f"{collection}.status",
+                                                            }
+                                                        },
+                                                    }
+                                                },
+                                            },
+                                        },
+                                    }
+                                },
+                            }
+                        },
+                    }
+                },
+            }
+        },
+    }
 
 
 def test_infer_relevant_skill_docs_for_management_page_request():
@@ -75,6 +138,8 @@ def test_build_data_page_system_prompt_appends_preloaded_docs():
     assert "### page-schema-templates.md" in prompt
     assert '"完整可用页面" means a route plus a usable business-facing page structure' in prompt
     assert "Do not create a placeholder intro page and present it as a complete management page" in prompt
+    assert "Only use page schema names observed in the local `nocobase-main` code/docs" in prompt
+    assert "prefer `createPage` with `officialTemplate`" in prompt
 
 
 def test_build_data_page_verification_followup_message_after_mutation_tools():
@@ -96,7 +161,7 @@ def test_build_data_page_verification_followup_message_after_mutation_tools():
     assert message is not None
     assert "getPage" in message.content
     assert "getUiSchema" in message.content
-    assert "由于本次包含 UI Schema 修改" in message.content
+    assert "include_async_node=true" in message.content
 
 
 def test_build_data_page_verification_followup_message_requires_get_ui_schema_after_schema_update():
@@ -194,7 +259,10 @@ def test_build_data_page_verification_summary_validates_page_and_schema_targets(
                 ],
             ),
             ToolMessage(content='{"id": 10, "type": "page", "title": "订单页", "schemaUid": "schema_10"}', tool_call_id="tc_get_page"),
-            ToolMessage(content='{"x-uid": "schema_10", "x-component": "Page"}', tool_call_id="tc_get_schema"),
+            ToolMessage(
+                content=json.dumps(build_renderable_management_page_schema("schema_10"), ensure_ascii=False),
+                tool_call_id="tc_get_schema",
+            ),
         ]
     )
 
@@ -268,22 +336,31 @@ async def test_data_page_deterministic_verification_uses_page_services():
     from unittest.mock import AsyncMock, patch
 
     with patch(
-        "src.graph.subgraphs.data_page_subgraph.PageService.get_route_by_id",
-        AsyncMock(return_value={"id": 10, "type": "page", "title": "订单管理页", "schemaUid": "schema_10"}),
-    ) as mock_get_page:
-        verification = await build_deterministic_verification(
-            messages,
-            {"metadata": {"token": "test-token"}},
-        )
+        "src.graph.subgraphs.data_page_subgraph.PageService.list_routes",
+        AsyncMock(return_value=[{"id": 10, "type": "page", "title": "订单管理页", "schemaUid": "schema_10"}]),
+    ) as mock_list_routes:
+        with patch(
+            "src.graph.subgraphs.data_page_subgraph.PageService.get_ui_schema",
+            AsyncMock(
+                return_value={
+                    "data": build_renderable_management_page_schema("schema_10"),
+                }
+            ),
+        ) as mock_get_ui_schema:
+            verification = await build_deterministic_verification(
+                messages,
+                {"metadata": {"token": "test-token"}},
+            )
 
-    mock_get_page.assert_awaited_once_with("10")
+    mock_list_routes.assert_awaited_once()
+    mock_get_ui_schema.assert_awaited_once_with("schema_10", include_async_node=True)
     assert verification["performed"] is True
     assert verification["status"] == "passed"
     assert {target["kind"] for target in verification["targets"]} == {"page"}
 
 
 @pytest.mark.asyncio
-async def test_data_page_deterministic_verification_for_create_page_does_not_require_schema_lookup():
+async def test_data_page_deterministic_verification_for_create_page_requires_schema_lookup():
     messages = [
         AIMessage(
             content="",
@@ -304,22 +381,245 @@ async def test_data_page_deterministic_verification_for_create_page_does_not_req
     from unittest.mock import AsyncMock, patch
 
     with patch(
-        "src.graph.subgraphs.data_page_subgraph.PageService.get_route_by_id",
-        AsyncMock(return_value={"id": 10, "type": "page", "title": "订单管理页", "schemaUid": "schema_10"}),
-    ) as mock_get_page, patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.list_routes",
+        AsyncMock(return_value=[{"id": 10, "type": "page", "title": "订单管理页", "schemaUid": "schema_10"}]),
+    ) as mock_list_routes, patch(
         "src.graph.subgraphs.data_page_subgraph.PageService.get_ui_schema",
-        AsyncMock(side_effect=RuntimeError("schema not found")),
+        AsyncMock(
+            return_value={
+                "data": build_renderable_management_page_schema("schema_10"),
+            }
+        ),
     ) as mock_get_schema:
         verification = await build_deterministic_verification(
             messages,
             {"metadata": {"token": "test-token"}},
         )
 
-    mock_get_page.assert_awaited_once_with("10")
-    mock_get_schema.assert_not_awaited()
+    mock_list_routes.assert_awaited_once()
+    mock_get_schema.assert_awaited_once_with("schema_10", include_async_node=True)
     assert verification["performed"] is True
     assert verification["status"] == "passed"
     assert {target["kind"] for target in verification["targets"]} == {"page"}
+
+
+@pytest.mark.asyncio
+async def test_data_page_deterministic_verification_uses_accessible_route_list_when_get_page_is_restricted():
+    messages = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "tc_create_page",
+                    "name": "createPage",
+                    "args": {"values": {"type": "page", "title": "出库管理"}},
+                }
+            ],
+        ),
+        ToolMessage(
+            content='{"id": 20, "type": "page", "title": "出库管理", "schemaUid": "schema_20"}',
+            tool_call_id="tc_create_page",
+        ),
+    ]
+
+    from unittest.mock import AsyncMock, patch
+
+    with patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.list_routes",
+        AsyncMock(return_value=[{"id": 20, "type": "page", "title": "出库管理", "schemaUid": "schema_20"}]),
+    ) as mock_list_routes, patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.get_ui_schema",
+        AsyncMock(
+            return_value={
+                "data": build_renderable_management_page_schema("schema_20"),
+            }
+        ),
+    ):
+        verification = await build_deterministic_verification(
+            messages,
+            {"metadata": {"token": "test-token"}},
+        )
+
+    mock_list_routes.assert_awaited_once()
+    assert verification["status"] == "passed"
+    assert verification["checks"][0]["tool"] == "listPages"
+    assert verification["checks"][1]["tool"] == "getPage"
+    assert verification["checks"][2]["tool"] == "getUiSchema"
+
+
+@pytest.mark.asyncio
+async def test_data_page_deterministic_verification_rejects_markdown_only_management_page():
+    messages = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "tc_create_page",
+                    "name": "createPage",
+                    "args": {"values": {"type": "page", "title": "订单管理页", "pageSchema": {"properties": {}}}},
+                }
+            ],
+        ),
+        ToolMessage(
+            content='{"id": 30, "type": "page", "title": "订单管理页", "schemaUid": "schema_30"}',
+            tool_call_id="tc_create_page",
+        ),
+    ]
+
+    from unittest.mock import AsyncMock, patch
+
+    with patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.list_routes",
+        AsyncMock(return_value=[{"id": 30, "type": "page", "title": "订单管理页", "schemaUid": "schema_30"}]),
+    ), patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.get_ui_schema",
+        AsyncMock(
+            return_value={
+                "data": {
+                    "x-uid": "schema_30",
+                    "x-component": "Page",
+                    "properties": {
+                        "tab_1": {
+                            "x-uid": "tab_1",
+                            "x-component": "Grid",
+                            "properties": {
+                                "intro": {
+                                    "x-uid": "intro_1",
+                                    "x-component": "Markdown.Void",
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+        ),
+    ):
+        verification = await build_deterministic_verification(
+            messages,
+            {"metadata": {"token": "test-token"}},
+        )
+
+    assert verification["status"] == "failed"
+    assert "page schema has no business data components" in verification["targets"][0]["errors"]
+
+
+@pytest.mark.asyncio
+async def test_data_page_deterministic_verification_rejects_unsupported_block_component():
+    messages = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "tc_create_page",
+                    "name": "createPage",
+                    "args": {"values": {"type": "page", "title": "商品管理页", "pageSchema": {"properties": {}}}},
+                }
+            ],
+        ),
+        ToolMessage(
+            content='{"id": 31, "type": "page", "title": "商品管理页", "schemaUid": "schema_31"}',
+            tool_call_id="tc_create_page",
+        ),
+    ]
+
+    from unittest.mock import AsyncMock, patch
+
+    with patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.list_routes",
+        AsyncMock(return_value=[{"id": 31, "type": "page", "title": "商品管理页", "schemaUid": "schema_31"}]),
+    ), patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.get_ui_schema",
+        AsyncMock(
+            return_value={
+                "data": {
+                    "x-uid": "schema_31",
+                    "x-component": "Page",
+                    "properties": {
+                        "tab_1": {
+                            "x-uid": "tab_1",
+                            "x-component": "Grid",
+                            "properties": {
+                                "products_table": {
+                                    "x-uid": "block_31",
+                                    "x-component": "CollectionTable",
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+        ),
+    ):
+        verification = await build_deterministic_verification(
+            messages,
+            {"metadata": {"token": "test-token"}},
+        )
+
+    assert verification["status"] == "failed"
+    assert "unsupported x-component `CollectionTable`" in verification["targets"][0]["errors"]
+
+
+@pytest.mark.asyncio
+async def test_data_page_deterministic_verification_rejects_provider_used_as_component():
+    messages = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "tc_create_page",
+                    "name": "createPage",
+                    "args": {"values": {"type": "page", "title": "订单管理页", "pageSchema": {"properties": {}}}},
+                }
+            ],
+        ),
+        ToolMessage(
+            content='{"id": 32, "type": "page", "title": "订单管理页", "schemaUid": "schema_32"}',
+            tool_call_id="tc_create_page",
+        ),
+    ]
+
+    from unittest.mock import AsyncMock, patch
+
+    with patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.list_routes",
+        AsyncMock(return_value=[{"id": 32, "type": "page", "title": "订单管理页", "schemaUid": "schema_32"}]),
+    ), patch(
+        "src.graph.subgraphs.data_page_subgraph.PageService.get_ui_schema",
+        AsyncMock(
+            return_value={
+                "data": {
+                    "x-uid": "schema_32",
+                    "x-component": "Page",
+                    "properties": {
+                        "tab_1": {
+                            "x-uid": "tab_1",
+                            "x-component": "Grid",
+                            "properties": {
+                                "orders_table": {
+                                    "x-uid": "block_32",
+                                    "x-component": "DataBlockProvider",
+                                    "x-decorator": "CardItem",
+                                    "properties": {
+                                        "table": {
+                                            "x-uid": "table_32",
+                                            "x-component": "TableV2",
+                                        }
+                                    },
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+        ),
+    ):
+        verification = await build_deterministic_verification(
+            messages,
+            {"metadata": {"token": "test-token"}},
+        )
+
+    assert verification["status"] == "failed"
+    assert "`DataBlockProvider` must be used as x-decorator, not x-component" in verification["targets"][0]["errors"]
 
 
 @pytest.mark.asyncio

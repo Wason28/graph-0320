@@ -14,7 +14,7 @@ from ..services.field_service import FieldService
 from ..tools.collection_tools import list_collections, create_collection, update_collection, delete_collection
 from ..tools.field_tools import list_fields, get_field, create_field, update_field, delete_field
 from ..tools.sequential_thinking_tools import sequential_thinking
-from ..tools.skill_doc_tools import read_graph_data_structure_doc
+from ..tools.skill_doc_tools import read_graph_data_structure_doc, read_graph_data_structure_doc_sync
 from ..utils.prompt_builder import build_data_structure_prompt
 from ..utils.collection_utils import collection_metas_to_markdown
 from ..utils.tool_utils import get_token_from_config
@@ -188,7 +188,7 @@ def build_preloaded_skill_docs_section(current_todos: List[Dict], additional_con
 
     sections: List[str] = []
     for doc in docs:
-        content = read_graph_data_structure_doc.invoke({"doc": doc})
+        content = read_graph_data_structure_doc_sync(doc)
         if isinstance(content, str) and content and not content.startswith("Error:"):
             sections.append(f"### {doc}\n{content}")
 
@@ -749,7 +749,7 @@ async def data_structure_node(state: DataStructureSubgraphState) -> Dict[str, An
         }
     }
 
-def should_continue(state: DataStructureSubgraphState) -> str:
+async def should_continue(state: DataStructureSubgraphState) -> str:
     last_message = state["messages"][-1]
     if isinstance(last_message, AIMessage) and last_message.tool_calls:
         return "tool_node"

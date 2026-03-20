@@ -60,3 +60,4 @@ In this repo:
 - prefer stable route titles that match the business language
 - create groups before child pages when organizing a module
 - use `listPages` first if the page may already exist
+- treat route reads as permission-aware; prefer accessible page data over management-only assumptions

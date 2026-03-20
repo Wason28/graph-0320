@@ -9,11 +9,12 @@ Use UI schema editing when:
 
 ## Safe Workflow
 
-1. get the route with `getPage`
+1. list or get the route with `listPages` / `getPage`
 2. locate `schemaUid`
-3. fetch the current schema with `getUiSchema`
-4. patch only the necessary part
-5. write back with `updateUiSchema`
+3. inspect the current schema with `getUiSchema` or `getUiSchemaProperties`
+4. patch only the necessary existing part
+5. when adding a brand-new child node, prefer `insertUiSchemaAdjacent`
+6. write back with `updateUiSchema` only for the parts that already exist
 
 ## Preferred Editing Scope
 
@@ -32,6 +33,7 @@ Avoid editing:
 - avoid rewriting the entire schema unless necessary
 - preserve unrelated properties
 - be careful with `x-uid` values and nested properties
+- if you are adding brand-new child nodes, prefer an insertion-safe strategy rather than assuming one root patch can create missing branches
 - prefer small, explainable edits
 
 ## Repo Behavior
@@ -46,3 +48,5 @@ That means not every page needs manual schema editing from scratch.
 
 - If the user asks for "create a page" and the layout is simple, start with `createPage`
 - If the user asks for "configure fields/actions/layout of an existing page", use UI schema inspection/update
+- Treat route verification as accessibility-aware; if route detail is restricted, confirm existence from accessible route data before moving to schema editing
+- When verifying a newly created page route, prefer `getUiSchema(include_async_node=true)` so async tab content is visible in the returned schema

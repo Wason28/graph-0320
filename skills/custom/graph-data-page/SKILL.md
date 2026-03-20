@@ -34,6 +34,7 @@ When you need more detail, call `readGraphDataPageDoc`:
 - [Page Schema Templates](page-schema-templates.md) - ready-to-use `pageSchema.properties` patterns
 - [UI Schema](ui-schema.md) - when and how to edit UI schema safely
 - [Examples](examples.md) - common page design patterns
+- [Live Verified Templates](live-verified-templates.md) - current standalone-safe page-template baseline
 
 ## Core Responsibilities
 
@@ -48,11 +49,24 @@ When you need more detail, call `readGraphDataPageDoc`:
 - The primary page tool is `createPage`, which creates desktop routes
 - NocoBase route manager documents four route kinds: `group`, `page`, `tab`, `link`
 - This repo's create/update toolchain currently exposes `page`, `group`, and `link` directly; treat `tab` as an internal/generated page structure unless the tool payload explicitly exposes it
-- For `page` routes, NocoBase's standard pattern is: create a route with `schemaUid` plus one hidden `tabs` child, then insert a `Page -> Grid` UI schema using the same UIDs
+- For route reads, prefer the current user's accessible-route APIs/semantics; do not assume management-only route detail APIs are available
+- For `page` routes, the repo can now accept either:
+  - a simplified `pageSchema.properties` seed that it wraps into the standard `Page -> Grid` shell, or
+  - a full `Page` root schema whose tabs and `schemaUid` are reused directly
 - During `createPage`, builder-only schema keys such as `x-toolbar`, `x-settings`, `x-initializer`, and `x-async` are stripped from seeded blocks, and nested `x-uid` values are regenerated
 - `projectId` can be injected into route options from runtime config; preserve that behavior
 - If a change requires editing existing page internals, use `getUiSchema` / `updateUiSchema`
-- Prefer creating a usable first version through `createPage` with `pageSchema.properties` when possible, instead of immediately editing raw UI schema
+- When you need to inspect or add child blocks safely, prefer `getUiSchemaProperties` and `insertUiSchemaAdjacent` over guessing deep raw patch paths
+- Prefer creating a usable first version through `createPage` with `officialTemplate` for management/CRUD pages; only fall back to `pageSchema.properties` when the target shape is not covered by the runtime official templates
+- Runtime official templates currently worth preferring are:
+  - `basic_crud` for a management page with filter block, filter/reset actions, table, top create action, row view/edit/delete actions, and popup create/edit/details blocks
+  - `table_list` for a simpler list page
+  - `filter_form`, `create_form`, `details_with_pagination` for focused single-block pages
+  - current runtime auto-seeds only scalar/non-association fields; association fields still need explicit verified handling
+- `details` and `edit_form` are not standalone page templates in this repo; keep them inside record-context containers such as row actions or details actions
+- For "完整可用页面"/management/list/form/details requests, do not stop at a markdown shell; the page should contain real business-facing blocks or continue into schema editing until it does
+- When verifying seeded page content under tab routes, call `getUiSchema` with `include_async_node=true`
+- Treat block renderability as a hard requirement: do not invent `x-component`, `x-decorator`, or hook names that are not backed by NocoBase code patterns
 - NocoBase route manager also has concepts such as show/hide in menu, enable page tabs, and auto-generated path; in this repo, preserve these semantics when available but do not invent unsupported route fields
 
 ## Modeling Workflow
@@ -65,12 +79,12 @@ When the user asks to build or change a page:
 4. Decide whether the page can be created directly with `pageSchema.properties`
 5. Use collection and field context to pick visible fields and actions
 6. Create or update the route
-7. If deeper customization is needed, inspect and patch UI schema
+7. Verify the route through accessible page reads, then inspect and patch UI schema if deeper customization is needed
 8. Summarize the resulting navigation and page behavior
 
 ## Hard Constraints
 
-- Do not invent tools like `createCollectionView` or `configureViewActions` if they do not exist in this repo
+- Do not invent page-builder tools or view-configuration tools that are not exposed by this repo
 - Do not assume every page change needs raw UI schema editing
 - Do not reference collections or fields that are not present in context unless the task explicitly asks you to inspect live data
 - Do not over-specify UI schema internals unless the change truly requires schema-level control
